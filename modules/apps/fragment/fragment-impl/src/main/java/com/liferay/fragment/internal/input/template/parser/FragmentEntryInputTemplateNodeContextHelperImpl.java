@@ -28,6 +28,7 @@ import com.liferay.info.field.type.DateTimeInfoFieldType;
 import com.liferay.info.field.type.EmailInfoFieldType;
 import com.liferay.info.field.type.FileInfoFieldType;
 import com.liferay.info.field.type.InfoFieldType;
+import com.liferay.info.field.type.LocationInfoFieldType;
 import com.liferay.info.field.type.LongTextInfoFieldType;
 import com.liferay.info.field.type.MultiselectInfoFieldType;
 import com.liferay.info.field.type.NumberInfoFieldType;
@@ -39,6 +40,7 @@ import com.liferay.info.field.type.RelationshipInfoFieldType;
 import com.liferay.info.field.type.SelectInfoFieldType;
 import com.liferay.info.field.type.TextInfoFieldType;
 import com.liferay.info.form.InfoForm;
+import com.liferay.info.item.InfoItemEntry;
 import com.liferay.info.item.InfoItemFieldValues;
 import com.liferay.info.item.InfoItemServiceRegistry;
 import com.liferay.info.item.provider.InfoItemFieldValuesProvider;
@@ -59,6 +61,7 @@ import com.liferay.layout.util.structure.FormStyledLayoutStructureItem;
 import com.liferay.layout.util.structure.LayoutStructure;
 import com.liferay.layout.util.structure.LayoutStructureItem;
 import com.liferay.layout.util.structure.LayoutStructureItemUtil;
+import com.liferay.map.util.MapProviderHelperUtil;
 import com.liferay.petra.function.transform.TransformUtil;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
@@ -74,6 +77,7 @@ import com.liferay.portal.kernel.model.GroupedModel;
 import com.liferay.portal.kernel.portlet.RequestBackedPortletURLFactoryUtil;
 import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.service.CountryLocalService;
+import com.liferay.portal.kernel.service.GroupLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.ServiceContextThreadLocal;
 import com.liferay.portal.kernel.servlet.SessionErrors;
@@ -89,11 +93,15 @@ import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.Portal;
+import com.liferay.portal.kernel.util.PrefsPropsUtil;
 import com.liferay.portal.kernel.util.PropsValues;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.TempFileEntryUtil;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.kernel.util.WebKeys;
+import com.liferay.portal.security.key.secret.SecretResolver;
+
+import jakarta.portlet.PortletPreferences;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -102,7 +110,6 @@ import java.io.Serializable;
 import java.math.BigDecimal;
 
 import java.text.DateFormat;
-import java.text.SimpleDateFormat;
 
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAccessor;
@@ -163,9 +170,9 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 				InfoFormValidationException infoFormValidationException =
 					(InfoFormValidationException)infoFormException;
 
-				if (Objects.equals(
-						infoField.getUniqueId(),
-						infoFormValidationException.getInfoFieldUniqueId())) {
+				if (_isShowErrorMessage(
+						httpServletRequest, infoField,
+						infoFormValidationException)) {
 
 					errorMessage =
 						infoFormValidationException.getLocalizedMessage(locale);
@@ -334,14 +341,8 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 
 		Set<Locale> availableLocales = _language.getAvailableLocales(groupId);
 
-		Locale siteDefaultLocale = locale;
-
-		try {
-			siteDefaultLocale = _portal.getSiteDefaultLocale(groupId);
-		}
-		catch (PortalException portalException) {
-			_log.error(portalException);
-		}
+		Locale siteDefaultLocale = _getSiteDefaultLocale(
+			groupId, httpServletRequest, locale);
 
 		Locale currentLocale = _getCurrentLocale(
 			availableLocales, locale, siteDefaultLocale);
@@ -366,8 +367,7 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 		}
 		else {
 			Object infoFieldValue = _getValue(
-				value, httpServletRequest, infoField, infoForm.getName(),
-				currentLocale);
+				value, httpServletRequest, infoField, infoForm.getName());
 
 			if (infoFieldValue instanceof KeyValuePair) {
 				KeyValuePair keyValuePair = (KeyValuePair)infoFieldValue;
@@ -454,24 +454,37 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 			return;
 		}
 
-		String fileName = _getFileName(fileSourceType, value);
+		FileEntry fileEntry = _fetchFileEntry(value);
+
+		String fileName = _getFileName(fileEntry, fileSourceType);
 
 		if (fileName != null) {
 			inputTemplateNode.addAttribute("fileName", fileName);
 		}
 
 		Map<String, String> fileNameI18n = new HashMap<>();
+		Map<String, String> previewURLI18n = new HashMap<>();
 
 		for (Map.Entry<Locale, String> entry : valueI18n.entrySet()) {
-			String localizedFileName = _getFileName(
-				fileSourceType, entry.getValue());
+			FileEntry localizedFileEntry = _fetchFileEntry(entry.getValue());
 
-			if (localizedFileName == null) {
+			String localizedFileName = _getFileName(
+				localizedFileEntry, fileSourceType);
+
+			if (localizedFileName != null) {
+				fileNameI18n.put(
+					_language.getLanguageId(entry.getKey()), localizedFileName);
+			}
+
+			String localizedPreviewURL = _getPreviewURL(
+				localizedFileEntry, httpServletRequest);
+
+			if (localizedPreviewURL == null) {
 				continue;
 			}
 
-			fileNameI18n.put(
-				_language.getLanguageId(entry.getKey()), localizedFileName);
+			previewURLI18n.put(
+				_language.getLanguageId(entry.getKey()), localizedPreviewURL);
 		}
 
 		inputTemplateNode.addAttribute("fileNameI18n", fileNameI18n);
@@ -486,24 +499,10 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 
 		inputTemplateNode.addAttribute("isCMS", _isCMSGroup(group));
 
-		String previewURL = _getPreviewURL(httpServletRequest, value);
+		String previewURL = _getPreviewURL(fileEntry, httpServletRequest);
 
 		if (previewURL != null) {
 			inputTemplateNode.addAttribute("previewURL", previewURL);
-		}
-
-		Map<String, String> previewURLI18n = new HashMap<>();
-
-		for (Map.Entry<Locale, String> entry : valueI18n.entrySet()) {
-			String localizedPreviewURL = _getPreviewURL(
-				httpServletRequest, entry.getValue());
-
-			if (localizedPreviewURL == null) {
-				continue;
-			}
-
-			previewURLI18n.put(
-				_language.getLanguageId(entry.getKey()), localizedPreviewURL);
 		}
 
 		inputTemplateNode.addAttribute("previewURLI18n", previewURLI18n);
@@ -558,6 +557,12 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 			_addFileInfoFieldTypeInputTemplateNodeAttributes(
 				fragmentEntryLink, groupId, httpServletRequest, infoField,
 				inputTemplateNode, value, valueI18n);
+		}
+		else if (infoField.getInfoFieldType() instanceof
+					LocationInfoFieldType) {
+
+			_addLocationInfoFieldTypeInputTemplateNodeAttributes(
+				groupId, httpServletRequest, inputTemplateNode);
 		}
 		else if (infoField.getInfoFieldType() instanceof
 					LongTextInfoFieldType) {
@@ -676,10 +681,11 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 		String unlocalizedFieldsMessage = StringPool.BLANK;
 
 		if (jsonObject != null) {
-			unlocalizedFieldsMessage = jsonObject.getString(
-				_language.getLanguageId(locale),
+			unlocalizedFieldsMessage = HtmlUtil.escape(
 				jsonObject.getString(
-					_language.getLanguageId(LocaleUtil.getSiteDefault())));
+					_language.getLanguageId(locale),
+					jsonObject.getString(
+						_language.getLanguageId(LocaleUtil.getSiteDefault()))));
 		}
 
 		if (Validator.isNull(unlocalizedFieldsMessage)) {
@@ -689,6 +695,40 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 
 		inputTemplateNode.addAttribute(
 			"unlocalizedFieldsMessage", unlocalizedFieldsMessage);
+	}
+
+	private void _addLocationInfoFieldTypeInputTemplateNodeAttributes(
+		long groupId, HttpServletRequest httpServletRequest,
+		InputTemplateNode inputTemplateNode) {
+
+		ThemeDisplay themeDisplay =
+			(ThemeDisplay)httpServletRequest.getAttribute(
+				WebKeys.THEME_DISPLAY);
+
+		PortletPreferences companyPortletPreferences =
+			PrefsPropsUtil.getPreferences(themeDisplay.getCompanyId());
+
+		String googleMapsAPIKey = companyPortletPreferences.getValue(
+			"googleMapsAPIKey", null);
+
+		Group group = _groupLocalService.fetchGroup(groupId);
+
+		if ((group != null) && !group.isControlPanel()) {
+			googleMapsAPIKey = GetterUtil.getString(
+				group.getTypeSettingsProperty("googleMapsAPIKey"),
+				googleMapsAPIKey);
+		}
+
+		inputTemplateNode.addAttribute(
+			"googleMapsAPIKey",
+			_secretResolver.resolve(
+				themeDisplay.getCompanyId(), googleMapsAPIKey));
+		inputTemplateNode.addAttribute(
+			"mapProviderKey",
+			GetterUtil.getString(
+				MapProviderHelperUtil.getMapProviderKey(
+					_groupLocalService, themeDisplay.getCompanyId(), groupId),
+				"OpenStreetMap"));
 	}
 
 	private void _addLongTextInfoFieldTypeInputTemplateNodeAttributes(
@@ -777,7 +817,8 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 			infoField.getAttribute(RelationshipInfoFieldType.VALUE_FIELD_NAME));
 
 		if (Validator.isNotNull(label)) {
-			inputTemplateNode.addAttribute("selectedOptionLabel", label);
+			inputTemplateNode.addAttribute(
+				"selectedOptionLabel", HtmlUtil.escape(label));
 		}
 
 		if (Validator.isNotNull(value)) {
@@ -812,7 +853,8 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 			}
 
 			inputTemplateNode.addAttribute(
-				"selectedOptionLabel", optionInfoFieldType.getLabel(locale));
+				"selectedOptionLabel",
+				HtmlUtil.escape(optionInfoFieldType.getLabel(locale)));
 			inputTemplateNode.addAttribute("selectedOptionValue", value);
 		}
 
@@ -826,7 +868,13 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 			"maxLength", infoField.getAttribute(TextInfoFieldType.MAX_LENGTH));
 	}
 
-	private FileEntry _fetchFileEntry(long fileEntryId) {
+	private FileEntry _fetchFileEntry(String value) {
+		if (Validator.isNull(value)) {
+			return null;
+		}
+
+		long fileEntryId = GetterUtil.getLong(value);
+
 		try {
 			return _dlAppLocalService.fetchFileEntry(fileEntryId);
 		}
@@ -940,28 +988,21 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 	}
 
 	private String _getFileName(
-		FileInfoFieldType.FileSourceType fileSourceType, Object value) {
+		FileEntry fileEntry, FileInfoFieldType.FileSourceType fileSourceType) {
 
-		if (Validator.isNull(value)) {
+		if (fileEntry == null) {
 			return null;
 		}
-
-		FileEntry fileEntry = _fetchFileEntry(GetterUtil.getLong(value));
 
 		if (fileSourceType ==
 				FileInfoFieldType.FileSourceType.DOCUMENTS_AND_MEDIA) {
 
-			if (fileEntry != null) {
-				return fileEntry.getFileName();
-			}
+			return fileEntry.getFileName();
 		}
-		else if (fileSourceType ==
-					FileInfoFieldType.FileSourceType.USER_COMPUTER) {
 
-			if (fileEntry != null) {
-				return TempFileEntryUtil.getOriginalTempFileName(
-					fileEntry.getFileName());
-			}
+		if (fileSourceType == FileInfoFieldType.FileSourceType.USER_COMPUTER) {
+			return TempFileEntryUtil.getOriginalTempFileName(
+				fileEntry.getFileName());
 		}
 
 		return null;
@@ -1011,70 +1052,29 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 		Object infoParameterMapValue = infoFormParameterMap.get(
 			infoField.getUniqueId());
 
-		if (!(infoParameterMapValue instanceof RelatedInfoFieldValue<?>)) {
-			if (infoParameterMapValue == null) {
-				return StringPool.BLANK;
-			}
+		InfoItemEntry infoItemEntry =
+			(InfoItemEntry)httpServletRequest.getAttribute(
+				LayoutStructureRendererConstants.LAYOUT_INFO_ITEM_ENTRY);
 
-			if (infoParameterMapValue instanceof Map) {
-				return _parseLocalizedValues(
-					infoField, (Map<Locale, ?>)infoParameterMapValue);
-			}
+		if ((infoItemEntry != null) &&
+			Validator.isNotNull(infoItemEntry.getExternalReferenceCode())) {
 
-			return infoParameterMapValue;
+			infoParameterMapValue = infoItemEntry.getValue(
+				infoField.getUniqueId());
 		}
 
-		RelatedInfoFieldValue<?> relatedInfoFieldValue =
-			(RelatedInfoFieldValue<?>)infoParameterMapValue;
+		if ((infoParameterMapValue == null) ||
+			(infoParameterMapValue instanceof RelatedInfoFieldValue<?>)) {
 
-		String parentExternalReferenceCode =
-			(String)httpServletRequest.getAttribute(
-				LayoutStructureRendererConstants.
-					LAYOUT_PARENT_ITEM_EXTERNAL_REFERENCE_CODE);
-		String relatedItemExternalReferenceCode =
-			(String)httpServletRequest.getAttribute(
-				LayoutStructureRendererConstants.
-					LAYOUT_RELATED_ITEM_EXTERNAL_REFERENCE_CODE);
-
-		InfoFieldValue<?> infoFieldValue =
-			relatedInfoFieldValue.getInfoFieldValue(
-				relatedItemExternalReferenceCode, parentExternalReferenceCode);
-
-		if (infoFieldValue == null) {
 			return StringPool.BLANK;
 		}
 
-		if (infoField.getInfoFieldType() == DateInfoFieldType.INSTANCE) {
-			SimpleDateFormat simpleDateFormat = new SimpleDateFormat(
-				"yyyy-MM-dd");
-
-			try {
-				return simpleDateFormat.format(infoFieldValue.getValue());
-			}
-			catch (IllegalArgumentException illegalArgumentException) {
-				if (_log.isDebugEnabled()) {
-					_log.debug(illegalArgumentException);
-				}
-
-				return null;
-			}
-		}
-
-		Object value = infoFieldValue.getValue();
-
-		if (value instanceof List) {
-			return ListUtil.toString((List<?>)value, StringPool.BLANK);
-		}
-
-		if (value instanceof InfoLocalizedValue) {
-			InfoLocalizedValue<?> infoLocalizedValue =
-				(InfoLocalizedValue<?>)value;
-
+		if (infoParameterMapValue instanceof Map) {
 			return _parseLocalizedValues(
-				infoField, infoLocalizedValue.getValues());
+				infoField, (Map<Locale, ?>)infoParameterMapValue);
 		}
 
-		return String.valueOf(value);
+		return infoParameterMapValue;
 	}
 
 	private String _getInputLabel(
@@ -1145,13 +1145,7 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 	}
 
 	private String _getPreviewURL(
-		HttpServletRequest httpServletRequest, Object value) {
-
-		if (Validator.isNull(value)) {
-			return null;
-		}
-
-		FileEntry fileEntry = _fetchFileEntry(GetterUtil.getLong(value));
+		FileEntry fileEntry, HttpServletRequest httpServletRequest) {
 
 		if (fileEntry == null) {
 			return null;
@@ -1203,6 +1197,30 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 		return selectedOptions;
 	}
 
+	private Locale _getSiteDefaultLocale(
+		long groupId, HttpServletRequest httpServletRequest, Locale locale) {
+
+		ThemeDisplay themeDisplay =
+			(ThemeDisplay)httpServletRequest.getAttribute(
+				WebKeys.THEME_DISPLAY);
+
+		if ((themeDisplay != null) &&
+			(themeDisplay.getSiteDefaultLocale() != null) &&
+			(themeDisplay.getSiteGroupId() == groupId)) {
+
+			return themeDisplay.getSiteDefaultLocale();
+		}
+
+		try {
+			return _portal.getSiteDefaultLocale(groupId);
+		}
+		catch (PortalException portalException) {
+			_log.error(portalException);
+		}
+
+		return locale;
+	}
+
 	private String _getStep(Integer decimalPartMaxLength) {
 		if (decimalPartMaxLength == null) {
 			return StringPool.BLANK;
@@ -1222,7 +1240,7 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 
 	private Object _getValue(
 		String defaultValue, HttpServletRequest httpServletRequest,
-		InfoField infoField, String infoFormName, Locale locale) {
+		InfoField infoField, String infoFormName) {
 
 		if (httpServletRequest == null) {
 			return defaultValue;
@@ -1286,8 +1304,7 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 			return defaultValue;
 		}
 
-		return _parseValue(
-			defaultValue, infoField, locale, infoFieldValue.getValue());
+		return _parseValue(defaultValue, infoField, infoFieldValue.getValue());
 	}
 
 	private boolean _isCMSGroup(Group group) {
@@ -1310,6 +1327,37 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 		return false;
 	}
 
+	private boolean _isShowErrorMessage(
+		HttpServletRequest httpServletRequest, InfoField<?> infoField,
+		InfoFormValidationException infoFormValidationException) {
+
+		if (!Objects.equals(
+				infoField.getUniqueId(),
+				infoFormValidationException.getInfoFieldUniqueId())) {
+
+			return false;
+		}
+
+		String externalReferenceCode =
+			infoFormValidationException.getExternalReferenceCode();
+
+		if (Validator.isNull(externalReferenceCode)) {
+			return true;
+		}
+
+		String layoutRelatedItemExternalReferenceCode =
+			(String)httpServletRequest.getAttribute(
+				LayoutStructureRendererConstants.
+					LAYOUT_RELATED_ITEM_EXTERNAL_REFERENCE_CODE);
+
+		if (Validator.isNull(layoutRelatedItemExternalReferenceCode)) {
+			return true;
+		}
+
+		return Objects.equals(
+			externalReferenceCode, layoutRelatedItemExternalReferenceCode);
+	}
+
 	private Map<Locale, String> _parseLocalizedValues(
 		InfoField infoField, Map<Locale, ?> values) {
 
@@ -1320,15 +1368,14 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 				entry.getKey(),
 				String.valueOf(
 					_parseValue(
-						StringPool.BLANK, infoField, entry.getKey(),
-						entry.getValue())));
+						StringPool.BLANK, infoField, entry.getValue())));
 		}
 
 		return localizedValues;
 	}
 
 	private Object _parseValue(
-		String defaultValue, InfoField infoField, Locale locale, Object value) {
+		String defaultValue, InfoField infoField, Object value) {
 
 		if (infoField.isLocalizable() &&
 			(value instanceof InfoLocalizedValue)) {
@@ -1344,8 +1391,7 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 			for (Map.Entry<Locale, Object> entry : values.entrySet()) {
 				parsedValues.put(
 					entry.getKey(),
-					_parseValue(
-						defaultValue, infoField, locale, entry.getValue()));
+					_parseValue(defaultValue, infoField, entry.getValue()));
 			}
 
 			return parsedValues;
@@ -1355,7 +1401,7 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 			try {
 				DateFormat dateFormat =
 					DateFormatFactoryUtil.getSimpleDateFormat(
-						"yyyy-MM-dd", locale);
+						"yyyy-MM-dd", LocaleUtil.US);
 
 				return dateFormat.format(value);
 			}
@@ -1518,6 +1564,9 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 	private FragmentEntryConfigurationParser _fragmentEntryConfigurationParser;
 
 	@Reference
+	private GroupLocalService _groupLocalService;
+
+	@Reference
 	private InfoItemServiceRegistry _infoItemServiceRegistry;
 
 	@Reference
@@ -1535,5 +1584,8 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 
 	@Reference
 	private Portal _portal;
+
+	@Reference
+	private SecretResolver _secretResolver;
 
 }

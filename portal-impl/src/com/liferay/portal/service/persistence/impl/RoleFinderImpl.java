@@ -926,7 +926,8 @@ public class RoleFinderImpl extends RoleFinderBaseImpl implements RoleFinder {
 			rolesWherePredicate = Predicate.or(
 				rolesWherePredicate,
 				_getKeywordsPredicate(
-					RoleTable.INSTANCE.title,
+					DSLFunctionFactoryUtil.castClobText(
+						RoleTable.INSTANCE.title),
 					CustomSQLUtil.keywords(title, true)));
 		}
 
@@ -991,6 +992,8 @@ public class RoleFinderImpl extends RoleFinderBaseImpl implements RoleFinder {
 
 		if (Validator.isNotNull(subtype)) {
 			Predicate subtypeWherePredicate = RoleTable.INSTANCE.subtype.isNull(
+			).or(
+				RoleTable.INSTANCE.subtype.eq(StringPool.BLANK)
 			).or(
 				RoleTable.INSTANCE.subtype.eq(subtype)
 			);

@@ -8,7 +8,6 @@ import React from 'react';
 import {GovernanceContextProvider} from './GovernanceContext';
 import {Filters} from './components/Filters';
 import {Freshness} from './components/Freshness';
-import {GovernanceHealth} from './components/GovernanceHealth';
 import {Operations} from './components/Operations';
 import {Quality} from './components/Quality';
 import {GovernanceAdditionalProps} from './types';
@@ -17,14 +16,22 @@ import '../../../../css/dashboard/GovernanceDashboard.scss';
 
 export default function GovernanceDashboard({
 	additionalProps,
+	allSpacesAdministered,
+	spaceGroupIds,
+	spaceIds,
 }: {
 	additionalProps: GovernanceAdditionalProps;
+	allSpacesAdministered: boolean;
+	spaceGroupIds: string[];
+	spaceIds: string[];
 }) {
 	return (
-		<GovernanceContextProvider>
+		<GovernanceContextProvider
+			allSpacesAdministered={allSpacesAdministered}
+			spaceGroupIds={spaceGroupIds}
+			spaceIds={spaceIds}
+		>
 			<Filters />
-
-			<GovernanceHealth />
 
 			<Quality additionalProps={additionalProps} />
 

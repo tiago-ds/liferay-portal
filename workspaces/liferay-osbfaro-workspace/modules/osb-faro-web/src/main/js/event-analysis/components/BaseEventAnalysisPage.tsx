@@ -1,13 +1,15 @@
 import BaseEditPage from 'shared/components/base-edit-page';
-import ConditionsPanel from '../components/event-analysis-editor/event-analysis-builder/ConditionsPanel';
+import ConditionsPanel from 'shared/components/conditions-panel/ConditionsPanel';
 import DownloadPDFReport, {
 	ReportContainer,
 } from 'shared/components/download-report/DownloadPDFReport';
+import EventAnalysisBuilder from '../components/event-analysis-editor/event-analysis-builder';
 import EventAnalysisEditor from '../components/event-analysis-editor';
 import Form from 'shared/components/form';
+import LoadingModal from 'shared/components/modals/LoadingModal';
 import NavigationWarning from 'shared/components/NavigationWarning';
 import React, {useMemo, useState} from 'react';
-import {addAlert} from 'shared/actions/alerts';
+import {addAlert} from 'shared/util/alerts';
 import {Alert, RangeSelectors} from 'shared/types';
 import {
 	Breakdowns,
@@ -15,7 +17,6 @@ import {
 	Event,
 	Filters,
 } from 'event-analysis/utils/types';
-import {close, modalTypes, open} from 'shared/actions/modals';
 import {
 	CreateEventAnalysisMutation,
 	EventAnalysisMutationData,
@@ -26,17 +27,15 @@ import {DEFAULT_RANGE_SELECTORS} from 'shared/hooks/useQueryRangeSelectors';
 import {getSafeRangeSelectors} from 'shared/util/util';
 import {hasChanges} from 'shared/util/react';
 import {omit} from 'lodash';
-import {Routes, toRoute} from 'shared/util/router';
+import {SortableChipTypes} from '../components/event-analysis-editor/event-analysis-builder/SortableChipTypes';
 import {useAttributes} from '../components/event-analysis-editor/context/attributes';
 import {useChannelContext} from 'shared/context/channel';
-import {useCurrentUser} from 'shared/hooks/useCurrentUser';
 import {useDataSources} from 'shared/context/dataSources';
-import {useDispatch} from 'react-redux';
+import {useModal} from '@clayui/modal';
 import {useField} from 'formik';
-import {useHistoryAdapter} from 'shared/hooks/useHistoryAdapter';
 import {useMutation} from '@apollo/client';
-import {useParams} from 'react-router-dom';
 import {useReportContainer} from 'shared/components/download-report/DownloadReportContext';
+import {usePageConfig} from 'shared/context/pageConfig';
 
 enum MessageKeys {
 	NameCannotBeBlank = 'name-cannot-be-blank',
@@ -55,6 +54,11 @@ const ERRORS = {
 		),
 	},
 };
+
+const CONDITION_DRAG_TYPES = [
+	SortableChipTypes.Breakdown,
+	SortableChipTypes.Filter,
+];
 
 const FORM_ID = 'eventAnalysisForm';
 
@@ -91,21 +95,20 @@ const BaseEventAnalysisPage: React.FC<IBaseEventAnalysisPageProps> = ({
 	name: initialName = '',
 	rangeSelectors: rangeSelectorsProp,
 }) => {
-	const dispatch = useDispatch();
+	const {
+		channelId = '',
+		currentUser,
+		eventsURL,
+		params: {id: eventAnalysisId},
+	} = usePageConfig();
+
+	const loadingModal = useModal();
 
 	useReportContainer(ReportContainer.EventAnalysisPage);
 
 	const dataSourceStates = useDataSources();
 
-	const history = useHistoryAdapter();
-
 	const {selectedChannel} = useChannelContext();
-
-	const {
-		channelId = '',
-		groupId = '',
-		id: eventAnalysisId,
-	} = useParams<{channelId: string; groupId: string; id: string}>();
 
 	const [compareToPrevious, setCompareToPrevious] = useState<boolean>(
 		initialCompareToPrevious ?? false
@@ -120,8 +123,6 @@ const BaseEventAnalysisPage: React.FC<IBaseEventAnalysisPageProps> = ({
 	>(initialRangeSelectors);
 	const [submitted, setSubmitted] = useState<boolean>(false);
 	const [type, setType] = useState<CalculationTypes>(CalculationTypes.Total);
-
-	const currentUser = useCurrentUser();
 
 	const {
 		breakdownOrder,
@@ -144,20 +145,7 @@ const BaseEventAnalysisPage: React.FC<IBaseEventAnalysisPageProps> = ({
 		{name}: {name: string},
 		{setSubmitting}: {setSubmitting: (submitting: boolean) => void}
 	) => {
-		dispatch(
-			open(
-				modalTypes.LOADING_MODAL,
-				{
-					message: Liferay.Language.get(
-						'this-will-only-take-a-moment'
-					),
-					title: eventAnalysisId
-						? Liferay.Language.get('updating')
-						: Liferay.Language.get('creating'),
-				},
-				{closeOnBlur: false}
-			)
-		);
+		loadingModal.onOpenChange(true);
 
 		saveEventAnalysis({
 			variables: {
@@ -182,23 +170,16 @@ const BaseEventAnalysisPage: React.FC<IBaseEventAnalysisPageProps> = ({
 				setSubmitting(false);
 				setSubmitted(true);
 
-				dispatch(close());
+				loadingModal.onOpenChange(false);
 
-				history.push(
-					toRoute(Routes.EVENT_ANALYSIS, {
-						channelId,
-						groupId,
-					})
-				);
+				Liferay.Util.navigate(eventsURL);
 
-				dispatch(
-					addAlert({
-						alertType: Alert.Types.Success,
-						message: Liferay.Language.get(
-							'the-analysis-was-saved-successfully'
-						),
-					})
-				);
+				addAlert({
+					alertType: Alert.Types.Success,
+					message: Liferay.Language.get(
+						'the-analysis-was-saved-successfully'
+					),
+				});
 			})
 			.catch(
 				({
@@ -209,18 +190,16 @@ const BaseEventAnalysisPage: React.FC<IBaseEventAnalysisPageProps> = ({
 					setSubmitting(false);
 					setSubmitted(false);
 
-					dispatch(close());
+					loadingModal.onOpenChange(false);
 
 					const {alertType, message} =
 						ERRORS[graphQLErrors[0].messageKey];
 
-					dispatch(
-						addAlert({
-							alertType,
-							message,
-							timeout: false,
-						})
-					);
+					addAlert({
+						alertType,
+						message,
+						timeout: false,
+					});
 				}
 			);
 	};
@@ -269,9 +248,14 @@ const BaseEventAnalysisPage: React.FC<IBaseEventAnalysisPageProps> = ({
 			position="left"
 		>
 			<ConditionsPanel
-				event={event ?? undefined}
-				onEventChange={onEventChange}
-			/>
+				dragTypes={CONDITION_DRAG_TYPES}
+				title={Liferay.Language.get('conditions-library')}
+			>
+				<EventAnalysisBuilder
+					event={event ?? undefined}
+					onEventChange={onEventChange}
+				/>
+			</ConditionsPanel>
 		</BaseEditPage.Sidebar>
 	);
 
@@ -289,108 +273,130 @@ const BaseEventAnalysisPage: React.FC<IBaseEventAnalysisPageProps> = ({
 	);
 
 	return (
-		<BaseEditPage documentTitle={Liferay.Language.get('event-analysis')}>
-			<div
-				className="event-analysis-page"
-				id={ReportContainer.EventAnalysisPage}
+		<>
+			<BaseEditPage
+				documentTitle={Liferay.Language.get('event-analysis')}
 			>
-				<Form
-					initialValues={{
-						name: initialName,
-					}}
-					onSubmit={handleSubmit}
+				<div
+					className="d-flex flex-column"
+					id={ReportContainer.EventAnalysisPage}
 				>
-					{({dirty, handleSubmit, isSubmitting, values: {name}}) => {
-						const hasChanges =
-							attributesContextChanged ||
-							dirty ||
-							compareToPreviousChanged ||
-							eventChanged ||
-							rangeSelectorsChanged;
+					<Form
+						initialValues={{
+							name: initialName,
+						}}
+						onSubmit={handleSubmit}
+					>
+						{({
+							dirty,
+							handleSubmit,
+							isSubmitting,
+							values: {name},
+						}) => {
+							const hasChanges =
+								attributesContextChanged ||
+								dirty ||
+								compareToPreviousChanged ||
+								eventChanged ||
+								rangeSelectorsChanged;
 
-						const listURL = toRoute(Routes.EVENT_ANALYSIS, {
-							channelId,
-							groupId,
-						});
+							const listURL = eventsURL;
 
-						return (
-							<>
-								<BaseEditPage.Toolbar
-									backURL={listURL}
-									title={
-										eventAnalysisId
-											? Liferay.Language.get(
-													'edit-event-analysis'
-												)
-											: Liferay.Language.get(
-													'new-event-analysis'
-												)
-									}
-								>
-									<BaseEditPage.Toolbar.Item>
-										<DownloadPDFReport
-											disabled={!!dataSourceStates.empty}
-											infoMessage={Liferay.Language.get(
-												'the-report-will-be-downloaded-exactly-as-it-is-displayed-on-your-screen.-please-verify-if-the-desired-tabs-and-filters-are-selected-before-proceeding'
-											)}
-											subtitle={selectedChannel?.name}
-											title={Liferay.Language.get(
-												'event-analysis-report'
-											)}
-										/>
-									</BaseEditPage.Toolbar.Item>
-
-									<BaseEditPage.Toolbar.Divider />
-
-									<BaseEditPage.Toolbar.Cancel
-										href={listURL}
-									/>
-
-									<BaseEditPage.Toolbar.Save
-										disabled={
-											!name ||
-											!event?.id ||
-											!hasChanges ||
-											isSubmitting
+							return (
+								<>
+									<BaseEditPage.Toolbar
+										backURL={listURL}
+										title={
+											eventAnalysisId
+												? Liferay.Language.get(
+														'edit-event-analysis'
+													)
+												: Liferay.Language.get(
+														'new-event-analysis'
+													)
 										}
-										form={FORM_ID}
-										label={Liferay.Language.get(
-											'save-analysis'
-										)}
-										type="submit"
-									/>
-								</BaseEditPage.Toolbar>
-
-								<BaseEditPage.Body>
-									{conditionsPanel}
-
-									<BaseEditPage.Main className="page-container">
-										<Form.Form
-											id={FORM_ID}
-											onSubmit={handleSubmit}
-										>
-											<NavigationWarning
-												when={
-													!submitted &&
-													hasChanges &&
-													!isSubmitting
+									>
+										<BaseEditPage.Toolbar.Item>
+											<DownloadPDFReport
+												disabled={
+													!!dataSourceStates.empty
 												}
+												infoMessage={Liferay.Language.get(
+													'the-report-will-be-downloaded-exactly-as-it-is-displayed-on-your-screen.-please-verify-if-the-desired-tabs-and-filters-are-selected-before-proceeding'
+												)}
+												subtitle={selectedChannel?.name}
+												title={Liferay.Language.get(
+													'event-analysis-report'
+												)}
 											/>
+										</BaseEditPage.Toolbar.Item>
 
-											<div className="mb-4">
-												<EventAnalysisTitle />
-											</div>
-										</Form.Form>
+										<BaseEditPage.Toolbar.Divider />
 
-										{editor}
-									</BaseEditPage.Main>
-								</BaseEditPage.Body>
-							</>
-						);
-					}}
-				</Form>
-			</div>
-		</BaseEditPage>
+										<BaseEditPage.Toolbar.Cancel
+											href={listURL}
+										/>
+
+										<BaseEditPage.Toolbar.Save
+											disabled={
+												!name ||
+												!event?.id ||
+												!hasChanges ||
+												isSubmitting
+											}
+											form={FORM_ID}
+											label={Liferay.Language.get(
+												'save-analysis'
+											)}
+											type="submit"
+										/>
+									</BaseEditPage.Toolbar>
+
+									<BaseEditPage.Body>
+										{conditionsPanel}
+
+										<BaseEditPage.Main className="page-container">
+											<Form.Form
+												id={FORM_ID}
+												onSubmit={handleSubmit}
+											>
+												<NavigationWarning
+													when={
+														!submitted &&
+														hasChanges &&
+														!isSubmitting
+													}
+												/>
+
+												<div className="mb-4">
+													<EventAnalysisTitle />
+												</div>
+											</Form.Form>
+
+											{editor}
+										</BaseEditPage.Main>
+									</BaseEditPage.Body>
+								</>
+							);
+						}}
+					</Form>
+				</div>
+			</BaseEditPage>
+
+			{loadingModal.open && (
+				<LoadingModal
+					message={Liferay.Language.get(
+						'this-will-only-take-a-moment'
+					)}
+					observer={loadingModal.observer}
+					title={
+						eventAnalysisId
+							? Liferay.Language.get('updating')
+							: Liferay.Language.get('creating')
+					}
+				/>
+			)}
+		</>
 	);
 };
 

@@ -1,27 +1,13 @@
 import * as API from 'shared/api';
 import BaseLifecycle from '../BaseLifecycle';
-import mockStore from 'test/mock-store';
-import ModalRenderer from 'shared/components/ModalRenderer';
 import React from 'react';
 import URLConstants from 'shared/util/url-constants';
-import {ChannelContext} from 'shared/context/channel';
-import {
-	cleanup,
-	fireEvent,
-	render,
-	screen,
-	within,
-} from '@testing-library/react';
-import {MemoryRouter, useLocation} from 'react-router-dom';
-import {mockChannelContext} from 'test/mock-channel-context';
-import {Provider} from 'react-redux';
-import {Routes, toRoute} from 'shared/util/router';
-import {useCurrentUser} from 'shared/hooks/useCurrentUser';
+import {cleanup, fireEvent, render, screen, waitFor, within} from 'test/render';
+import {mockCurrentUser, WorkspacePage} from 'test/mock-page-context';
 import {useDataSources} from 'shared/context/dataSources';
 import {useRequest} from 'shared/hooks/useRequest';
+import {UserRoleNames} from 'shared/util/constants';
 import {setBodyWidth} from 'test/body-width';
-
-jest.unmock('react-dom');
 
 jest.mock('shared/hooks/useRequest', () => ({
 	useRequest: jest.fn(),
@@ -31,23 +17,12 @@ jest.mock('shared/context/dataSources', () => ({
 	useDataSources: jest.fn(),
 }));
 
-jest.mock('shared/hooks/useCurrentUser', () => ({
-	useCurrentUser: jest.fn(),
-}));
-
 jest.mock('shared/util/breadcrumbs', () => ({
 	...jest.requireActual('shared/util/breadcrumbs'),
 	getHome: jest.fn(({label}: {label?: string} = {}) => ({
 		active: false,
 		label: label || 'Home',
 	})),
-}));
-
-const mockUseParams = jest.fn();
-
-jest.mock('react-router-dom', () => ({
-	...jest.requireActual('react-router-dom'),
-	useParams: () => mockUseParams(),
 }));
 
 jest.mock('lifecycle/components/FilterPicker', () => {
@@ -126,7 +101,6 @@ jest.mock('shared/components/SegmentDropdown', () => ({
 	),
 }));
 
-const mockedUseCurrentUser = useCurrentUser as jest.Mock;
 const mockedUseDataSources = useDataSources as jest.Mock;
 const mockedUseRequest = useRequest as jest.Mock;
 
@@ -137,10 +111,13 @@ const buildAccountMetrics = (totalCount: number) =>
 		value: metricType === 'totalCount' ? totalCount : 0,
 	}));
 
+const mockRefetchMetrics = jest.fn();
+
 const useRequestImpl =
 	({
 		lifecycle = {id: '1'},
 		lifecycleError = false,
+		metricsError = false,
 		metricsLoading = false,
 		processedDate = 1700000000000,
 		totalCount = 1,
@@ -152,6 +129,7 @@ const useRequestImpl =
 			processedDate?: number | null;
 		} | null;
 		lifecycleError?: boolean;
+		metricsError?: boolean;
 		metricsLoading?: boolean;
 		processedDate?: number | null;
 		totalCount?: number;
@@ -169,65 +147,86 @@ const useRequestImpl =
 
 		if (dataSourceFn === API.accounts.fetchMetrics) {
 			return {
-				data: buildAccountMetrics(totalCount),
-				error: false,
+				data: metricsError ? null : buildAccountMetrics(totalCount),
+				error: metricsError,
 				loading: metricsLoading,
+				refetch: mockRefetchMetrics,
+			};
+		}
+
+		if (dataSourceFn === API.lifecycle.fetchLifecycles) {
+			return {
+				data: [{externalReferenceCode: 'erc-8', id: '8'}],
+				error: false,
+				loading: false,
 			};
 		}
 
 		return {
-			data: lifecycle && {processedDate, ...lifecycle},
+			data: lifecycle && {
+				externalReferenceCode: `erc-${lifecycle.id}`,
+				processedDate,
+				...lifecycle,
+			},
 			error: lifecycleError,
 			loading: false,
 		};
 	};
 
-const LocationProbe = () => (
-	<div data-testid="location">{useLocation().pathname}</div>
+const Page = ({params}: {params: {[name: string]: string}}) => (
+	<WorkspacePage channelId="123" groupId="23" params={params}>
+		<BaseLifecycle />
+	</WorkspacePage>
 );
 
-const renderPage = (initialEntries = ['/workspace/23/123/lifecycle/1']) =>
-	render(
-		<Provider store={mockStore()}>
-			<ModalRenderer />
+const renderPage = (
+	params: {[name: string]: string} = {lifecycleId: 'erc-1'}
+) => render(<Page params={params} />);
 
-			<ChannelContext.Provider value={mockChannelContext() as any}>
-				<MemoryRouter initialEntries={initialEntries}>
-					<BaseLifecycle />
+const originalLocation = window.location;
 
-					<LocationProbe />
-				</MemoryRouter>
-			</ChannelContext.Provider>
-		</Provider>
-	);
+const navigate = Liferay.Util.navigate as jest.Mock;
+const replace = jest.fn();
 
 describe('BaseLifecycle', () => {
+	beforeAll(() => {
+		Object.defineProperty(window, 'location', {
+			configurable: true,
+			value: {...originalLocation, replace},
+		});
+	});
+
+	afterAll(() => {
+		Object.defineProperty(window, 'location', {
+			configurable: true,
+			value: originalLocation,
+		});
+	});
+
 	beforeEach(() => {
 		jest.clearAllMocks();
 
 		(API as any).accounts = {fetchMetrics: jest.fn()};
 		(API as any).lifecycle = {
+			deleteLifecycle: jest.fn(() => Promise.resolve({})),
 			fetchLifecycle: jest.fn(),
+			fetchLifecycles: jest.fn(() =>
+				Promise.resolve([{defaultAccountLifecycle: true, id: '1'}])
+			),
 			fetchLifecyclesPage: jest.fn(),
 			setDefaultLifecycle: jest.fn(() => Promise.resolve()),
 		};
 
-		mockUseParams.mockReturnValue({
-			channelId: '123',
-			groupId: '23',
-			lifecycleId: '1',
-		});
-
 		setBodyWidth(1440);
 
-		mockedUseCurrentUser.mockReturnValue({isAdmin: () => true});
+		mockCurrentUser();
 		mockedUseDataSources.mockReturnValue({empty: false, loading: false});
 		mockedUseRequest.mockImplementation(useRequestImpl({totalCount: 5}));
 	});
 
 	afterEach(cleanup);
 
-	it('resets the filters and reloads the data when switching lifecycles', () => {
+	it('resets the filters and loads the current version when switching lifecycles', () => {
 		const {rerender} = renderPage();
 
 		fireEvent.click(screen.getByTestId('filter-industryFilter'));
@@ -247,23 +246,11 @@ describe('BaseLifecycle', () => {
 			'ENGAGED'
 		);
 
-		mockUseParams.mockReturnValue({
-			channelId: '123',
-			groupId: '23',
-			lifecycleId: '2',
-		});
-
-		rerender(
-			<Provider store={mockStore()}>
-				<ChannelContext.Provider value={mockChannelContext() as any}>
-					<MemoryRouter
-						initialEntries={['/workspace/23/123/lifecycle/2']}
-					>
-						<BaseLifecycle />
-					</MemoryRouter>
-				</ChannelContext.Provider>
-			</Provider>
+		mockedUseRequest.mockImplementation(
+			useRequestImpl({lifecycle: {id: '2'}, totalCount: 5})
 		);
+
+		rerender(<Page params={{lifecycleId: 'erc-2'}} />);
 
 		expect(screen.getByTestId('filter-industryFilter')).toHaveAttribute(
 			'data-value',
@@ -284,7 +271,7 @@ describe('BaseLifecycle', () => {
 
 		expect(requestVariables).toContainEqual({
 			groupId: '23',
-			lifecycleId: '2',
+			lifecycleId: 'erc-2',
 		});
 		expect(requestVariables).toContainEqual(
 			expect.objectContaining({
@@ -310,12 +297,12 @@ describe('BaseLifecycle', () => {
 		).toBeInTheDocument();
 	});
 
-	it('titles the page generically when the lifecycle is unnamed', () => {
+	it('shows no generic title before the lifecycle name is known', () => {
 		renderPage();
 
 		expect(
-			screen.getByRole('heading', {name: /^lifecycles$/i})
-		).toBeInTheDocument();
+			screen.queryByRole('heading', {name: /^lifecycles$/i})
+		).toBeNull();
 	});
 
 	it('shows the lifecycle in the breadcrumb after the lifecycles', () => {
@@ -330,10 +317,7 @@ describe('BaseLifecycle', () => {
 
 		expect(
 			screen.getByRole('link', {name: /^lifecycles$/i})
-		).toHaveAttribute(
-			'href',
-			toRoute(Routes.LIFECYCLE, {channelId: '123', groupId: '23'})
-		);
+		).toHaveAttribute('href', '/lifecycles');
 		expect(screen.getAllByText('Growth Hub').length).toBeGreaterThan(1);
 	});
 
@@ -344,13 +328,33 @@ describe('BaseLifecycle', () => {
 			);
 		});
 
-		it('renders the not found page', () => {
+		it('renders the dashboard not found state inside the page', () => {
 			renderPage();
 
+			expect(screen.getByText('404')).toBeInTheDocument();
 			expect(
-				screen.getByText(/lifecycle not found/i)
+				screen.getByText(/dashboard was not found/i)
+			).toBeInTheDocument();
+			expect(
+				screen.getByText(/lifecycle dashboard you are looking for/i)
 			).toBeInTheDocument();
 			expect(screen.queryByTestId('overview-section')).toBeNull();
+			expect(screen.queryByRole('heading', {level: 1})).toBeNull();
+		});
+
+		it('ends the breadcrumb at the lifecycles', () => {
+			const {container} = renderPage();
+
+			const breadcrumb = container.querySelector(
+				'.breadcrumbs-root'
+			) as HTMLElement;
+
+			expect(
+				breadcrumb.querySelectorAll('.breadcrumb-item')
+			).toHaveLength(2);
+			expect(
+				breadcrumb.querySelector('.breadcrumb-item.active')
+			).toHaveTextContent(/^lifecycles$/i);
 		});
 
 		it('links back to the lifecycles', () => {
@@ -358,11 +362,27 @@ describe('BaseLifecycle', () => {
 
 			expect(
 				screen.getByRole('link', {name: /go to lifecycles/i})
-			).toHaveAttribute(
-				'href',
-				toRoute(Routes.LIFECYCLE, {channelId: '123', groupId: '23'})
-			);
+			).toHaveAttribute('href', '/lifecycles');
 		});
+	});
+
+	it('renders only a loading state, without the header, until the lifecycle arrives', () => {
+		const dashboardRequest = useRequestImpl();
+
+		mockedUseRequest.mockImplementation(
+			(options: {dataSourceFn?: unknown}) =>
+				options.dataSourceFn === API.lifecycle.fetchLifecycle
+					? {data: undefined, error: false, loading: true}
+					: dashboardRequest(options)
+		);
+
+		renderPage();
+
+		expect(screen.queryByRole('heading', {level: 1})).toBeNull();
+		expect(
+			screen.queryByRole('button', {name: /switch.dashboard/i})
+		).toBeNull();
+		expect(screen.queryByTestId('overview-section')).toBeNull();
 	});
 
 	it('renders neither an empty state nor content while loading', () => {
@@ -370,8 +390,10 @@ describe('BaseLifecycle', () => {
 
 		renderPage();
 
-		expect(screen.queryByText('No Data Sources Connected')).toBeNull();
-		expect(screen.queryByText('No Account Data Available')).toBeNull();
+		expect(
+			screen.queryByText(/^no data sources are connected$/i)
+		).toBeNull();
+		expect(screen.queryByText(/^no account data available$/i)).toBeNull();
 		expect(screen.queryByTestId('overview-section')).toBeNull();
 	});
 
@@ -382,8 +404,56 @@ describe('BaseLifecycle', () => {
 
 		renderPage();
 
-		expect(screen.queryByText('No Account Data Available')).toBeNull();
+		expect(screen.queryByText(/^no account data available$/i)).toBeNull();
 		expect(screen.queryByTestId('overview-section')).toBeNull();
+	});
+
+	describe('when the account metrics fail to load', () => {
+		beforeEach(() => {
+			mockedUseRequest.mockImplementation(
+				useRequestImpl({
+					lifecycle: {id: '1', name: 'Growth Hub'},
+					metricsError: true,
+				})
+			);
+		});
+
+		it('shows an error instead of the empty state', () => {
+			renderPage();
+
+			expect(
+				screen.getByText(/an.unexpected.error.occurred/i)
+			).toBeInTheDocument();
+			expect(
+				screen.queryByText(/^no account data available$/i)
+			).toBeNull();
+			expect(screen.queryByText('Growth Hub')).toBeNull();
+		});
+
+		it('reloads the account metrics', () => {
+			renderPage();
+
+			fireEvent.click(screen.getByRole('button', {name: /reload/i}));
+
+			expect(mockRefetchMetrics).toHaveBeenCalled();
+		});
+	});
+
+	it('does not show the lifecycle header while the metrics load', () => {
+		mockedUseRequest.mockImplementation(
+			useRequestImpl({
+				lifecycle: {id: '1', name: 'Growth Hub'},
+				metricsLoading: true,
+			})
+		);
+
+		renderPage();
+
+		expect(screen.queryByText('Growth Hub')).toBeNull();
+		expect(
+			screen.queryByRole('button', {name: /switch dashboard/i})
+		).toBeNull();
+		expect(screen.queryByRole('heading', {level: 1})).toBeNull();
 	});
 
 	describe('when no data sources are connected', () => {
@@ -391,15 +461,15 @@ describe('BaseLifecycle', () => {
 			mockedUseDataSources.mockReturnValue({empty: true, loading: false});
 		});
 
-		it('renders the "No Data Sources Connected" empty state', () => {
+		it('renders the "No Data Sources Are Connected" empty state', () => {
 			renderPage();
 
 			expect(
-				screen.getByText('No Data Sources Connected')
+				screen.getByText(/^no data sources are connected$/i)
 			).toBeInTheDocument();
 			expect(
 				screen.getByText(
-					'Connect a data source to sync lifecycle stages.'
+					/^connect a data source to sync lifecycle stages\.$/i
 				)
 			).toBeInTheDocument();
 			expect(screen.queryByTestId('overview-section')).toBeNull();
@@ -409,7 +479,9 @@ describe('BaseLifecycle', () => {
 		it('renders the connect action for admins', () => {
 			renderPage();
 
-			expect(screen.getByText('Connect Data Source')).toBeInTheDocument();
+			expect(
+				screen.getByText(/^connect data source$/i)
+			).toBeInTheDocument();
 		});
 
 		it('renders the learn-more documentation link', () => {
@@ -423,14 +495,14 @@ describe('BaseLifecycle', () => {
 		});
 
 		it('hides the connect action for non-admins', () => {
-			mockedUseCurrentUser.mockReturnValue({isAdmin: () => false});
+			mockCurrentUser({roleName: UserRoleNames.Member});
 
 			renderPage();
 
-			expect(screen.queryByText('Connect Data Source')).toBeNull();
+			expect(screen.queryByText(/^connect data source$/i)).toBeNull();
 			expect(
 				screen.getByText(
-					'Please contact your workspace administrator to add data sources.'
+					/^please contact your workspace administrator to add data sources\.$/i
 				)
 			).toBeInTheDocument();
 		});
@@ -439,19 +511,43 @@ describe('BaseLifecycle', () => {
 	describe('when data sources have no account data', () => {
 		beforeEach(() => {
 			mockedUseRequest.mockImplementation(
-				useRequestImpl({totalCount: 0})
+				useRequestImpl({
+					lifecycle: {
+						defaultAccountLifecycle: true,
+						id: '1',
+						name: 'Lifecycle Settings Demo',
+					},
+					totalCount: 0,
+				})
 			);
+		});
+
+		it('renders like the lifecycles page, without the lifecycle', () => {
+			renderPage();
+
+			expect(
+				screen.getByRole('heading', {name: /^lifecycles$/i})
+			).toBeInTheDocument();
+			expect(screen.queryByText('Lifecycle Settings Demo')).toBeNull();
+			expect(screen.queryByRole('img', {name: /default/i})).toBeNull();
+			expect(screen.queryByRole('button', {name: /^menu$/i})).toBeNull();
+			expect(
+				screen.queryByRole('button', {name: /switch dashboard/i})
+			).toBeNull();
+			expect(
+				screen.queryByRole('link', {name: /new lifecycle/i})
+			).toBeNull();
 		});
 
 		it('renders the "No Account Data Available" empty state', () => {
 			renderPage();
 
 			expect(
-				screen.getByText('No Account Data Available')
+				screen.getByText(/^no account data available$/i)
 			).toBeInTheDocument();
 			expect(
 				screen.getByText(
-					'Connect a data source containing account data.'
+					/^connect a data source containing account data\.$/i
 				)
 			).toBeInTheDocument();
 			expect(screen.queryByTestId('overview-section')).toBeNull();
@@ -459,16 +555,16 @@ describe('BaseLifecycle', () => {
 		});
 
 		it('renders the contact-administrator message for non-admins', () => {
-			mockedUseCurrentUser.mockReturnValue({isAdmin: () => false});
+			mockCurrentUser({roleName: UserRoleNames.Member});
 
 			renderPage();
 
 			expect(
 				screen.getByText(
-					'Contact an administrator to connect a data source containing account data.'
+					/^contact an administrator to connect a data source containing account data\.$/i
 				)
 			).toBeInTheDocument();
-			expect(screen.queryByText('Connect Data Source')).toBeNull();
+			expect(screen.queryByText(/^connect data source$/i)).toBeNull();
 		});
 	});
 
@@ -480,18 +576,59 @@ describe('BaseLifecycle', () => {
 		});
 
 		it('renders the "almost ready" processing state', () => {
-			renderPage();
+			const {container} = renderPage();
 
 			expect(
-				screen.getByText('Your dashboard is almost ready!')
+				screen.getByText(/^your dashboard is almost ready!$/i)
 			).toBeInTheDocument();
+			expect(
+				screen.getByText(/metrics will appear in the dashboard/i)
+			).toBeInTheDocument();
+			expect(
+				container.querySelectorAll('.c-empty-state-image img')
+			).toHaveLength(2);
 			expect(screen.queryByTestId('overview-section')).toBeNull();
 			expect(screen.queryByTestId('filter-industryFilter')).toBeNull();
 		});
 	});
 
 	const openActionsMenu = () =>
-		fireEvent.click(screen.getByRole('button', {name: 'Menu'}));
+		fireEvent.click(screen.getByRole('button', {name: /^menu$/i}));
+
+	describe('the New Lifecycle button', () => {
+		it('links admins to the lifecycle editor of the channel', () => {
+			renderPage();
+
+			const button = screen.getByRole('link', {name: /new lifecycle/i});
+
+			expect(button).toHaveAttribute(
+				'href',
+				'/edit-lifecycle?backLifecycleId=erc-1'
+			);
+		});
+
+		it('shows while the lifecycle is processing', () => {
+			mockedUseRequest.mockImplementation(
+				useRequestImpl({processedDate: null})
+			);
+
+			renderPage();
+
+			expect(
+				screen.getByRole('link', {name: /new lifecycle/i})
+			).toBeInTheDocument();
+		});
+
+		it('is hidden for non-admins', () => {
+			mockCurrentUser({roleName: UserRoleNames.Member});
+
+			renderPage();
+
+			expect(
+				screen.queryByRole('link', {name: /new lifecycle/i})
+			).toBeNull();
+		});
+	});
 
 	describe('the Edit action', () => {
 		it('navigates to the edit route when clicked by an admin', () => {
@@ -501,17 +638,13 @@ describe('BaseLifecycle', () => {
 
 			fireEvent.click(screen.getByRole('menuitem', {name: /^edit$/i}));
 
-			expect(screen.getByTestId('location')).toHaveTextContent(
-				toRoute(Routes.LIFECYCLE_EDIT, {
-					channelId: '123',
-					groupId: '23',
-					lifecycleId: '1',
-				})
+			expect(navigate).toHaveBeenCalledWith(
+				'/edit-lifecycle?lifecycleId=erc-1'
 			);
 		});
 
 		it('is hidden for non-admins', () => {
-			mockedUseCurrentUser.mockReturnValue({isAdmin: () => false});
+			mockCurrentUser({roleName: UserRoleNames.Member});
 
 			renderPage();
 
@@ -595,6 +728,76 @@ describe('BaseLifecycle', () => {
 		});
 	});
 
+	describe('the Delete action', () => {
+		const confirmDelete = async () =>
+			fireEvent.click(
+				await within(screen.getByRole('dialog')).findByRole('button', {
+					name: /^delete$/i,
+				})
+			);
+
+		it('shows on the default lifecycle', () => {
+			mockedUseRequest.mockImplementation(
+				useRequestImpl({
+					lifecycle: {defaultAccountLifecycle: true, id: '1'},
+				})
+			);
+
+			renderPage();
+
+			openActionsMenu();
+
+			expect(
+				screen.getByRole('menuitem', {name: /^delete$/i})
+			).toBeInTheDocument();
+		});
+
+		it('comes last in the menu', () => {
+			mockedUseRequest.mockImplementation(
+				useRequestImpl({
+					lifecycle: {defaultAccountLifecycle: false, id: '1'},
+				})
+			);
+
+			renderPage();
+
+			openActionsMenu();
+
+			const items = screen.getAllByRole('menuitem');
+
+			expect(items[items.length - 1]).toHaveTextContent(/^delete$/i);
+		});
+
+		it('opens the default lifecycle after deleting the open one', async () => {
+			mockedUseRequest.mockImplementation(
+				useRequestImpl({
+					lifecycle: {
+						defaultAccountLifecycle: false,
+						id: '1',
+						name: 'Growth Hub',
+					},
+				})
+			);
+
+			renderPage();
+
+			openActionsMenu();
+
+			fireEvent.click(screen.getByRole('menuitem', {name: /^delete$/i}));
+
+			await confirmDelete();
+
+			expect(API.lifecycle.deleteLifecycle).toHaveBeenCalledWith({
+				groupId: '23',
+				lifecycleId: '1',
+			});
+
+			await waitFor(() =>
+				expect(replace).toHaveBeenCalledWith('/lifecycles')
+			);
+		});
+	});
+
 	describe('the Show Details action', () => {
 		it('opens the details of the open lifecycle in the side panel', () => {
 			mockedUseRequest.mockImplementation(
@@ -631,29 +834,29 @@ describe('BaseLifecycle', () => {
 	});
 
 	describe('the Manage Notifications action', () => {
-		it('opens the manage notifications modal when clicked', () => {
+		it('opens the manage notifications modal when clicked', async () => {
 			renderPage();
 
 			openActionsMenu();
 
 			fireEvent.click(
-				screen.getByRole('menuitem', {name: 'Manage Notifications'})
+				screen.getByRole('menuitem', {name: /^manage notifications$/i})
 			);
 
 			expect(
-				screen.getByText('Manage Lifecycle Notifications')
+				await screen.findByText(/^manage lifecycle notifications$/i)
 			).toBeInTheDocument();
 		});
 
 		it('is available for non-admins', () => {
-			mockedUseCurrentUser.mockReturnValue({isAdmin: () => false});
+			mockCurrentUser({roleName: UserRoleNames.Member});
 
 			renderPage();
 
 			openActionsMenu();
 
 			expect(
-				screen.getByRole('menuitem', {name: 'Manage Notifications'})
+				screen.getByRole('menuitem', {name: /^manage notifications$/i})
 			).toBeInTheDocument();
 		});
 	});
@@ -674,10 +877,6 @@ describe('BaseLifecycle', () => {
 			fireEvent.click(getSwitchButton());
 
 			expect(getSwitchButton()).toHaveAttribute('aria-expanded', 'true');
-			expect(getSwitchButton()).toHaveClass(
-				'active',
-				'btn-outline-borderless'
-			);
 			expect(
 				screen
 					.getByText(/switch lifecycle dashboard/i)
@@ -732,13 +931,16 @@ describe('BaseLifecycle', () => {
 		expect(
 			screen.getByText(/^\S+ \d+, \d{4} – \S+ \d+, \d{4}$/)
 		).toBeInTheDocument();
-		expect(screen.queryByText('No Account Data Available')).toBeNull();
+		expect(screen.queryByText(/^no account data available$/i)).toBeNull();
 	});
 
 	describe('when the panel is open beside the dashboard', () => {
+		const mockRefetchList = jest.fn();
+
 		const LIST_LIFECYCLES = [
 			{id: '1', name: 'Growth Hub'},
 			{id: '2', name: 'Partner Lifecycle'},
+			{id: '3', name: 'Retention Lifecycle'},
 		];
 
 		beforeEach(() => {
@@ -773,6 +975,7 @@ describe('BaseLifecycle', () => {
 								...lifecycle,
 								defaultAccountLifecycle:
 									lifecycle.id === defaultLifecycleId,
+								externalReferenceCode: `erc-${lifecycle.id}`,
 							})),
 							lastPage: 1,
 							page: 1,
@@ -781,7 +984,7 @@ describe('BaseLifecycle', () => {
 						},
 						error: false,
 						loading: false,
-						refetch: jest.fn(),
+						refetch: mockRefetchList,
 					};
 				}
 			);
@@ -795,6 +998,99 @@ describe('BaseLifecycle', () => {
 			)
 				.getByRole('link', {name})
 				.closest('li') as HTMLElement;
+
+		it('reloads the list and stays open after deleting another lifecycle', async () => {
+			renderPage();
+
+			fireEvent.click(
+				screen.getByRole('button', {name: /switch dashboard/i})
+			);
+
+			expect(mockRefetchList).not.toHaveBeenCalled();
+
+			fireEvent.click(
+				within(getRow('Retention Lifecycle')).getByRole('button', {
+					name: /actions for/i,
+				})
+			);
+
+			fireEvent.click(screen.getByRole('menuitem', {name: /^delete$/i}));
+
+			fireEvent.click(
+				await within(screen.getByRole('dialog')).findByRole('button', {
+					name: /^delete$/i,
+				})
+			);
+
+			await waitFor(() =>
+				expect(mockRefetchList).toHaveBeenCalledTimes(1)
+			);
+
+			expect(API.lifecycle.deleteLifecycle).toHaveBeenCalledWith({
+				groupId: '23',
+				lifecycleId: '3',
+			});
+			expect(API.lifecycle.fetchLifecycles).not.toHaveBeenCalled();
+			expect(
+				screen.getByRole('button', {name: /switch dashboard/i})
+			).toHaveAttribute('aria-expanded', 'true');
+			expect(navigate).not.toHaveBeenCalled();
+			expect(replace).not.toHaveBeenCalled();
+		});
+
+		it('pins the open lifecycle when the deleted default hands it over', async () => {
+			const {container} = renderPage();
+
+			fireEvent.click(
+				screen.getByRole('button', {name: /switch dashboard/i})
+			);
+
+			expect(
+				container.querySelector('.title-section .sticker')
+			).toBeNull();
+
+			fireEvent.click(
+				within(getRow('Partner Lifecycle')).getByRole('button', {
+					name: /actions for/i,
+				})
+			);
+
+			fireEvent.click(screen.getByRole('menuitem', {name: /^delete$/i}));
+
+			fireEvent.click(
+				await within(screen.getByRole('dialog')).findByRole('button', {
+					name: /^delete$/i,
+				})
+			);
+
+			await waitFor(() =>
+				expect(
+					container.querySelector('.title-section .sticker')
+				).not.toBeNull()
+			);
+
+			expect(API.lifecycle.fetchLifecycles).toHaveBeenCalledWith({
+				channelId: '123',
+				defaultAccountLifecycle: true,
+				groupId: '23',
+			});
+			expect(
+				within(getRow('Growth Hub')).getByRole('img', {
+					name: /default/i,
+				})
+			).toBeInTheDocument();
+			expect(
+				screen.getByRole('button', {name: /switch dashboard/i})
+			).toHaveAttribute('aria-expanded', 'true');
+			expect(navigate).not.toHaveBeenCalled();
+			expect(replace).not.toHaveBeenCalled();
+
+			openActionsMenu();
+
+			expect(
+				screen.queryByRole('menuitem', {name: /set.default/i})
+			).toBeNull();
+		});
 
 		it('moves the pin in the list when the header sets the default', async () => {
 			renderPage();
@@ -836,5 +1132,31 @@ describe('BaseLifecycle', () => {
 				screen.queryByRole('menuitem', {name: /set.default/i})
 			).toBeNull();
 		});
+	});
+
+	it('shows the default lifecycle of the channel in place, without requesting it again', () => {
+		mockedUseRequest.mockImplementation(
+			useRequestImpl({
+				lifecycle: {id: '8', name: 'Growth Hub'},
+				totalCount: 5,
+			})
+		);
+
+		renderPage({});
+
+		expect(replace).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole('heading', {name: 'Growth Hub'})
+		).toBeInTheDocument();
+
+		const lifecycleIds = mockedUseRequest.mock.calls
+			.filter(
+				([{dataSourceFn, skipRequest}]) =>
+					dataSourceFn === API.lifecycle.fetchLifecycle &&
+					!skipRequest
+			)
+			.map(([{variables}]) => variables.lifecycleId);
+
+		expect(new Set(lifecycleIds)).toEqual(new Set(['erc-8']));
 	});
 });

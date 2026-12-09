@@ -69,6 +69,7 @@ import com.liferay.portal.kernel.systemevent.SystemEvent;
 import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.ListUtil;
+import com.liferay.portal.kernel.util.LocaleThreadLocal;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.MapUtil;
 import com.liferay.portal.kernel.util.SetUtil;
@@ -507,10 +508,15 @@ public class ObjectValidationRuleLocalServiceImpl
 			_objectRelationshipLocalServiceSnapshot.get();
 
 		for (ObjectRelationship objectRelationship :
-				objectRelationshipLocalService.
-					getObjectRelationshipsByObjectDefinitionId2(
-						objectDefinitionId,
-						ObjectRelationshipConstants.TYPE_ONE_TO_MANY)) {
+				ListUtil.concat(
+					objectRelationshipLocalService.
+						getObjectRelationshipsByObjectDefinitionId2(
+							objectDefinitionId,
+							ObjectRelationshipConstants.TYPE_ONE_TO_MANY),
+					objectRelationshipLocalService.
+						getObjectRelationshipsByObjectDefinitionId2(
+							objectDefinitionId,
+							ObjectRelationshipConstants.TYPE_ONE_TO_ONE))) {
 
 			ObjectField relationshipObjectField =
 				_objectFieldPersistence.findByPrimaryKey(
@@ -646,6 +652,19 @@ public class ObjectValidationRuleLocalServiceImpl
 			_dtoConverterRegistry, objectDefinition, payloadJSONObject,
 			_systemObjectDefinitionManagerRegistry);
 
+		Locale locale = LocaleThreadLocal.getThemeDisplayLocale();
+
+		if (locale == null) {
+			User user = _userLocalService.fetchUser(userId);
+
+			if (user == null) {
+				locale = LocaleUtil.getDefault();
+			}
+			else {
+				locale = user.getLocale();
+			}
+		}
+
 		for (ObjectValidationRule objectValidationRule :
 				objectValidationRules) {
 
@@ -693,6 +712,8 @@ public class ObjectValidationRuleLocalServiceImpl
 					HashMapBuilder.put(
 						"entryDTO", variables.get("entryDTO")
 					).put(
+						"locale", locale
+					).put(
 						"originalEntryDTO", variables.get("originalEntryDTO")
 					).build(),
 					null);
@@ -702,18 +723,15 @@ public class ObjectValidationRuleLocalServiceImpl
 					(Map<String, Object>)variables.get("entryDTO"), null);
 			}
 
-			Locale locale = LocaleUtil.getMostRelevantLocale();
-
-			User user = _userLocalService.fetchUser(userId);
-
-			if (user != null) {
-				locale = user.getLocale();
-			}
-
 			String errorMessage = null;
 
 			if (!GetterUtil.getBoolean(results.get("validationCriteriaMet"))) {
-				errorMessage = objectValidationRule.getErrorLabel(locale);
+				errorMessage = GetterUtil.getString(
+					results.get("errorMessage"));
+
+				if (Validator.isNull(errorMessage)) {
+					errorMessage = objectValidationRule.getErrorLabel(locale);
+				}
 			}
 			else if (GetterUtil.getBoolean(results.get("invalidScript"))) {
 				errorMessage = _language.get(

@@ -21,11 +21,14 @@ import com.liferay.exportimport.kernel.lar.PortletDataContext;
 import com.liferay.exportimport.kernel.lar.PortletDataHandlerKeys;
 import com.liferay.exportimport.portlet.preferences.processor.ExportImportPortletPreferencesProcessor;
 import com.liferay.exportimport.test.util.ExportImportTestUtil;
-import com.liferay.exportimport.test.util.TestReaderWriter;
+import com.liferay.layout.exporter.PortletPreferencesPortletConfigurationExporter;
+import com.liferay.layout.importer.PortletPreferencesPortletConfigurationImporter;
 import com.liferay.layout.test.util.LayoutTestUtil;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.comment.CommentManagerUtil;
+import com.liferay.portal.kernel.json.JSONFactoryUtil;
+import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.model.Repository;
@@ -47,7 +50,6 @@ import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.LocaleUtil;
-import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.UnicodeProperties;
 import com.liferay.portal.kernel.xml.Document;
 import com.liferay.portal.kernel.xml.Element;
@@ -335,6 +337,66 @@ public class DLExportImportPortletPreferencesProcessorTest {
 	}
 
 	@Test
+	@TestInfo("LPD-109596")
+	public void testExportImportCompanyGroupSubfolderWithStagingInProcess()
+		throws Exception {
+
+		GroupTestUtil.enableLocalStaging(_group);
+
+		Group companyGroup = _groupLocalService.getCompanyGroup(
+			_group.getCompanyId());
+
+		Folder folder = DLAppTestUtil.addFolder(companyGroup.getGroupId());
+
+		ExportImportThreadLocal.setPortletStagingInProcess(true);
+
+		try {
+			ZipWriter zipWriter = _getZipWriter();
+
+			Map<String, String> portletPreferencesValues =
+				_getPortletPreferencesValues(folder);
+
+			_setPortletPreferences(portletPreferencesValues);
+
+			PortletPreferences exportedPortletPreferences =
+				_exportImportPortletPreferencesProcessor.
+					processExportPortletPreferences(
+						_getExportPortletDataContext(
+							_group.getStagingGroup(), zipWriter),
+						_portletPreferences);
+
+			PortletDataContext importPortletDataContext =
+				_getImportPortletDataContext(_group, zipWriter);
+
+			JSONObject stagingPreferencesMappingJSONObject =
+				JSONFactoryUtil.createJSONObject(
+					importPortletDataContext.getZipEntryAsString(
+						String.format(
+							"%s/staging-preferences-mapping.json",
+							importPortletDataContext.getPortletId())));
+
+			Assert.assertEquals(
+				companyGroup.getExternalReferenceCode(),
+				stagingPreferencesMappingJSONObject.getString(
+					"selectedGroupExternalReferenceCode"));
+
+			PortletPreferences importedPortletPreferences =
+				_exportImportPortletPreferencesProcessor.
+					processImportPortletPreferences(
+						importPortletDataContext, exportedPortletPreferences);
+
+			Assert.assertEquals(
+				portletPreferencesValues,
+				_getPortletPreferencesValues(importedPortletPreferences));
+		}
+		finally {
+			ExportImportThreadLocal.setPortletStagingInProcess(false);
+
+			_dlAppLocalService.deleteFolder(folder.getFolderId());
+		}
+	}
+
+	@Test
 	public void testExportImportCustomPortletPreference() throws Exception {
 		FileEntry fileEntry = DLAppTestUtil.addFileEntry(_group.getGroupId());
 
@@ -472,7 +534,7 @@ public class DLExportImportPortletPreferencesProcessorTest {
 
 			Folder folder = DLAppTestUtil.addFolder(stagingGroup.getGroupId());
 
-			TestReaderWriter testReaderWriter = _getTestReaderWriter();
+			ZipWriter zipWriter = _getZipWriter();
 
 			Map<String, String> portletPreferencesValues =
 				_getPortletPreferencesValues(folder);
@@ -482,8 +544,7 @@ public class DLExportImportPortletPreferencesProcessorTest {
 			PortletPreferences exportedPortletPreferences =
 				_exportImportPortletPreferencesProcessor.
 					processExportPortletPreferences(
-						_getExportPortletDataContext(
-							stagingGroup, testReaderWriter),
+						_getExportPortletDataContext(stagingGroup, zipWriter),
 						_portletPreferences);
 
 			Assert.assertEquals(
@@ -491,7 +552,7 @@ public class DLExportImportPortletPreferencesProcessorTest {
 				_getPortletPreferencesValues(exportedPortletPreferences));
 
 			PortletDataContext importPortletDataContext =
-				_getImportPortletDataContext(_group, testReaderWriter);
+				_getImportPortletDataContext(_group, zipWriter);
 
 			Assert.assertNull(
 				importPortletDataContext.getZipEntryAsString(
@@ -568,6 +629,31 @@ public class DLExportImportPortletPreferencesProcessorTest {
 	}
 
 	@Test
+	@TestInfo("LPD-109596")
+	public void testGetPortletConfigurationWithCompanyGroup() throws Exception {
+		Group companyGroup = _groupLocalService.getCompanyGroup(
+			_group.getCompanyId());
+		Layout layout = LayoutTestUtil.addTypePortletLayout(_group);
+
+		String portletId = _addDLPortletToLayout(companyGroup, layout);
+
+		ExportImportThreadLocal.setPortletStagingInProcess(true);
+
+		try {
+			Map<String, Object> portletConfiguration =
+				_portletPreferencesPortletConfigurationExporter.
+					getPortletConfiguration(layout.getPlid(), portletId);
+
+			Assert.assertEquals(
+				companyGroup.getExternalReferenceCode(),
+				portletConfiguration.get("selectedGroupExternalReferenceCode"));
+		}
+		finally {
+			ExportImportThreadLocal.setPortletStagingInProcess(false);
+		}
+	}
+
+	@Test
 	public void testImportDLFileEntryInDifferentGroup() throws Exception {
 		_setPortletPreferences(
 			DLAppTestUtil.addFileEntry(TestPropsValues.getGroupId()));
@@ -583,6 +669,88 @@ public class DLExportImportPortletPreferencesProcessorTest {
 		Assert.assertEquals(
 			_group.getExternalReferenceCode(),
 			map.get("selectedGroupExternalReferenceCode"));
+	}
+
+	@Test
+	@TestInfo("LPD-109596")
+	public void testImportPortletConfigurationWithCompanyGroup()
+		throws Exception {
+
+		Group companyGroup = _groupLocalService.getCompanyGroup(
+			_group.getCompanyId());
+		Layout layout = LayoutTestUtil.addTypePortletLayout(_group);
+
+		String portletId = _addDLPortletToLayout(companyGroup, layout);
+
+		Layout importedLayout = LayoutTestUtil.addTypePortletLayout(_group);
+
+		ExportImportThreadLocal.setPortletStagingInProcess(true);
+
+		try {
+			_portletPreferencesPortletConfigurationImporter.
+				importPortletConfiguration(
+					importedLayout.getPlid(), portletId,
+					_portletPreferencesPortletConfigurationExporter.
+						getPortletConfiguration(layout.getPlid(), portletId));
+		}
+		finally {
+			ExportImportThreadLocal.setPortletStagingInProcess(false);
+		}
+
+		PortletPreferences portletPreferences =
+			LayoutTestUtil.getPortletPreferences(importedLayout, portletId);
+
+		Assert.assertEquals(
+			companyGroup.getExternalReferenceCode(),
+			portletPreferences.getValue(
+				"selectedGroupExternalReferenceCode", null));
+	}
+
+	@Test
+	@TestInfo("LPD-109596")
+	public void testImportSelectedCompanyGroupWithoutRootFolder()
+		throws Exception {
+
+		String sourceCompanyGroupExternalReferenceCode =
+			RandomTestUtil.randomString();
+
+		_portletPreferences.setValue(
+			"selectedGroupExternalReferenceCode",
+			sourceCompanyGroupExternalReferenceCode);
+
+		PortletDataContext importPortletDataContext =
+			ExportImportTestUtil.getImportPortletDataContext(
+				_group.getCompanyId(), _group.getGroupId(),
+				new HashMap<String, String[]>(),
+				sourceCompanyGroupExternalReferenceCode);
+
+		importPortletDataContext.setPlid(_layout.getPlid());
+		importPortletDataContext.setPortletId(DLPortletKeys.DOCUMENT_LIBRARY);
+		importPortletDataContext.setSourceGroupId(TestPropsValues.getGroupId());
+
+		Map<String, String> portletPreferencesValues =
+			_getPortletPreferencesValues(
+				_exportImportPortletPreferencesProcessor.
+					processImportPortletPreferences(
+						importPortletDataContext, _portletPreferences));
+
+		Group companyGroup = _groupLocalService.getCompanyGroup(
+			_group.getCompanyId());
+
+		Assert.assertEquals(
+			companyGroup.getExternalReferenceCode(),
+			portletPreferencesValues.get("selectedGroupExternalReferenceCode"));
+	}
+
+	private String _addDLPortletToLayout(Group group, Layout layout)
+		throws Exception {
+
+		return LayoutTestUtil.addPortletToLayout(
+			layout, DLPortletKeys.DOCUMENT_LIBRARY,
+			HashMapBuilder.put(
+				"selectedGroupExternalReferenceCode",
+				new String[] {group.getExternalReferenceCode()}
+			).build());
 	}
 
 	private DepotEntry _addDepotEntry() throws Exception {
@@ -667,7 +835,7 @@ public class DLExportImportPortletPreferencesProcessorTest {
 	}
 
 	private PortletDataContext _getImportPortletDataContext(
-			Group group, ZipReader zipReader)
+			Group group, ZipWriter zipWriter)
 		throws Exception {
 
 		PortletDataContext importPortletDataContext =
@@ -675,7 +843,8 @@ public class DLExportImportPortletPreferencesProcessorTest {
 				group.getGroupId());
 
 		importPortletDataContext.setPortletId(DLPortletKeys.DOCUMENT_LIBRARY);
-		importPortletDataContext.setZipReader(zipReader);
+		importPortletDataContext.setZipReader(
+			new ZipReader(zipWriter.getFile()));
 
 		return importPortletDataContext;
 	}
@@ -749,8 +918,8 @@ public class DLExportImportPortletPreferencesProcessorTest {
 		return repository.getExternalReferenceCode();
 	}
 
-	private TestReaderWriter _getTestReaderWriter() {
-		TestReaderWriter testReaderWriter = new TestReaderWriter();
+	private ZipWriter _getZipWriter() throws Exception {
+		ZipWriter zipWriter = new ZipWriter();
 
 		Document document = SAXReaderUtil.createDocument();
 
@@ -758,9 +927,9 @@ public class DLExportImportPortletPreferencesProcessorTest {
 
 		manifestRootElement.addElement("header");
 
-		testReaderWriter.addEntry("/manifest.xml", document.asXML());
+		zipWriter.addEntry("/manifest.xml", document.asXML());
 
-		return testReaderWriter;
+		return zipWriter;
 	}
 
 	private void _setPortletPreferences(FileEntry fileEntry) throws Exception {
@@ -825,14 +994,14 @@ public class DLExportImportPortletPreferencesProcessorTest {
 		ExportImportThreadLocal.setPortletStagingInProcess(true);
 
 		try {
-			TestReaderWriter testReaderWriter = _getTestReaderWriter();
+			ZipWriter zipWriter = _getZipWriter();
 
 			_setPortletPreferences(originalPortletPreferencesValues);
 
 			PortletPreferences exportedPortletPreferences =
 				_exportImportPortletPreferencesProcessor.
 					processExportPortletPreferences(
-						_getExportPortletDataContext(_group, testReaderWriter),
+						_getExportPortletDataContext(_group, zipWriter),
 						_portletPreferences);
 
 			Assert.assertEquals(
@@ -840,7 +1009,7 @@ public class DLExportImportPortletPreferencesProcessorTest {
 				_getPortletPreferencesValues(exportedPortletPreferences));
 
 			PortletDataContext importPortletDataContext =
-				_getImportPortletDataContext(_group, testReaderWriter);
+				_getImportPortletDataContext(_group, zipWriter);
 
 			Assert.assertNotNull(
 				importPortletDataContext.getZipEntryAsString(
@@ -882,10 +1051,6 @@ public class DLExportImportPortletPreferencesProcessorTest {
 	private GroupLocalService _groupLocalService;
 
 	private Layout _layout;
-
-	@Inject
-	private Portal _portal;
-
 	private PortletDataContext _portletDataContextExport;
 	private PortletDataContext _portletDataContextImport;
 
@@ -893,6 +1058,14 @@ public class DLExportImportPortletPreferencesProcessorTest {
 	private PortletExportController _portletExportController;
 
 	private PortletPreferences _portletPreferences;
+
+	@Inject
+	private PortletPreferencesPortletConfigurationExporter
+		_portletPreferencesPortletConfigurationExporter;
+
+	@Inject
+	private PortletPreferencesPortletConfigurationImporter
+		_portletPreferencesPortletConfigurationImporter;
 
 	@Inject
 	private RepositoryLocalService _repositoryLocalService;

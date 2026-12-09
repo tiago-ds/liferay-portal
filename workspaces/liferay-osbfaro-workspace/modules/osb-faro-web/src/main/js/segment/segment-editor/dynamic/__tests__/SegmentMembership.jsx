@@ -5,17 +5,26 @@ import React from 'react';
 import SegmentMembership from '../SegmentMembership';
 import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {Formik} from 'formik';
-import {modalTypes} from 'shared/actions/modals';
 import {Provider} from 'react-redux';
 import {SegmentCategories, SegmentTypes} from 'shared/util/constants';
+import {WorkspacePage} from 'test/mock-page-context';
 
-jest.unmock('react-dom');
+let mockModalProps;
+
+jest.mock('shared/components/modals/SearchableEntitiesTableModal', () => ({
+	__esModule: true,
+	default: props => {
+		mockModalProps = props;
+
+		return <div data-testid='searchable-entities-table-modal' />;
+	}
+}));
 
 const renderMembership = (props = {}, store = mockStore()) => {
 	let formik;
 
 	const result = render(
-		<Provider store={store}>
+		<WorkspacePage><Provider store={store}>
 			<Formik
 				initialValues={{includeAnonymousUsers: false}}
 				onSubmit={jest.fn()}
@@ -37,7 +46,7 @@ const renderMembership = (props = {}, store = mockStore()) => {
 					);
 				}}
 			</Formik>
-		</Provider>
+		</Provider></WorkspacePage>
 	);
 
 	return {...result, getFormik: () => formik};
@@ -62,8 +71,7 @@ describe('SegmentMembership', () => {
 
 		expect(previewButton).toHaveAccessibleName('View Members');
 		expect(previewButton).toHaveAttribute('aria-label', 'View Members');
-		expect(previewButton).toHaveClass('btn-monospaced');
-		expect(previewButton).not.toHaveTextContent('View Members');
+		expect(previewButton).not.toHaveTextContent(/view members/i);
 		expect(previewButton.firstElementChild).toHaveClass('lexicon-icon-view');
 	});
 
@@ -75,19 +83,6 @@ describe('SegmentMembership', () => {
 		await waitFor(() =>
 			expect(getFormik().values.includeAnonymousUsers).toBe(true)
 		);
-	});
-
-	it('should show the include anonymous label in gray only when the toggle is off', async () => {
-		renderMembership();
-
-		const toggle = screen.getByRole('switch', {name: /include anonymous/i});
-		const container = toggle.closest('label');
-
-		expect(container).toHaveClass('text-secondary');
-
-		fireEvent.click(toggle);
-
-		await waitFor(() => expect(container).not.toHaveClass('text-secondary'));
 	});
 
 	it('should mark the include anonymous field as touched when it loses focus', async () => {
@@ -112,7 +107,7 @@ describe('SegmentMembership', () => {
 		renderMembership();
 
 		const infoPopover = screen.getByRole('button', {
-			name: 'More Information'
+			name: /^more information$/i
 		});
 
 		expect(infoPopover).toHaveAttribute('tabIndex', '0');
@@ -121,7 +116,7 @@ describe('SegmentMembership', () => {
 
 		expect(
 			screen.getByText(
-				'Criteria containing individual or account attributes excludes anonymous individuals.'
+				/^criteria containing individual or account attributes excludes anonymous individuals\.$/i
 			)
 		).toBeInTheDocument();
 	});
@@ -145,8 +140,7 @@ describe('SegmentMembership', () => {
 
 		expect(previewButton).toHaveAccessibleName('View Members');
 		expect(previewButton).not.toHaveAttribute('aria-label');
-		expect(previewButton).not.toHaveClass('btn-monospaced');
-		expect(previewButton).toHaveTextContent('View Members');
+		expect(previewButton).toHaveTextContent(/view members/i);
 		expect(previewButton.firstElementChild).toHaveClass(
 			'lexicon-icon-view',
 			'mr-2'
@@ -160,7 +154,7 @@ describe('SegmentMembership', () => {
 		});
 
 		expect(screen.getByTestId('preview-criteria-button')).toHaveTextContent(
-			'View Accounts'
+			/view accounts/i
 		);
 	});
 
@@ -178,9 +172,9 @@ describe('SegmentMembership', () => {
 			);
 			expect(
 				screen.getByText(
-					'Some of your criteria are incomplete or invalid.'
+					/^some of your criteria are incomplete or invalid\.$/i
 				)
-			).toHaveClass('sr-only');
+			).toBeInTheDocument();
 		}
 	);
 
@@ -204,7 +198,7 @@ describe('SegmentMembership', () => {
 			);
 			expect(
 				screen.queryByText(
-					'Some of your criteria are incomplete or invalid.'
+					/^some of your criteria are incomplete or invalid\.$/i
 				)
 			).not.toBeInTheDocument();
 		}
@@ -215,33 +209,30 @@ describe('SegmentMembership', () => {
 			Promise.resolve({items: [], totalCount: 1})
 		);
 
-		const store = mockStore();
-
-		const dispatchSpy = jest.spyOn(store, 'dispatch');
-
-		renderMembership(
-			{
-				criteria: data.mockNewCriteria(1, {valid: true}),
-				segmentCategory: SegmentCategories.Account
-			},
-			store
-		);
+		renderMembership({
+			criteria: data.mockNewCriteria(1, {valid: true}),
+			segmentCategory: SegmentCategories.Account
+		});
 
 		const previewButton = screen.getByTestId('preview-criteria-button');
 
 		await waitFor(() => expect(previewButton).toBeEnabled());
 
+		expect(
+			screen.queryByTestId('searchable-entities-table-modal')
+		).not.toBeInTheDocument();
+
 		fireEvent.click(previewButton);
 
-		expect(dispatchSpy).toHaveBeenCalledWith(
+		expect(
+			screen.getByTestId('searchable-entities-table-modal')
+		).toBeInTheDocument();
+
+		expect(mockModalProps).toEqual(
 			expect.objectContaining({
-				payload: expect.objectContaining({
-					props: expect.objectContaining({
-						entityLabel: 'Accounts',
-						title: 'Segment Accounts'
-					}),
-					type: modalTypes.SEARCHABLE_ENTITIES_TABLE_MODAL
-				})
+				entityLabel: 'Accounts',
+				initialDelta: 20,
+				title: 'Segment Accounts'
 			})
 		);
 	});
@@ -251,18 +242,11 @@ describe('SegmentMembership', () => {
 			Promise.resolve({items: [], total: 1})
 		);
 
-		const store = mockStore();
-
-		const dispatchSpy = jest.spyOn(store, 'dispatch');
-
-		renderMembership(
-			{
-				criteria: data.mockNewCriteria(1, {valid: true}),
-				criteriaString: 'filter',
-				includeAnonymousUsers: true
-			},
-			store
-		);
+		renderMembership({
+			criteria: data.mockNewCriteria(1, {valid: true}),
+			criteriaString: 'filter',
+			includeAnonymousUsers: true
+		});
 
 		const previewButton = screen.getByTestId('preview-criteria-button');
 
@@ -270,33 +254,29 @@ describe('SegmentMembership', () => {
 
 		fireEvent.click(previewButton);
 
-		expect(dispatchSpy).toHaveBeenCalledWith(
+		expect(
+			screen.getByTestId('searchable-entities-table-modal')
+		).toBeInTheDocument();
+
+		expect(mockModalProps).toEqual(
 			expect.objectContaining({
-				payload: expect.objectContaining({
-					props: expect.objectContaining({
-						columns: [
-							expect.objectContaining({
-								accessor: 'name',
-								className: 'w-50'
-							}),
-							expect.objectContaining({
-								accessor: 'accountName',
-								className: 'w-50',
-								label: 'Account Name'
-							})
-						],
-						entityLabel: 'Individuals',
-						title: 'Segment Membership'
+				columns: [
+					expect.objectContaining({
+						accessor: 'name',
+						className: 'w-50'
 					}),
-					type: modalTypes.SEARCHABLE_ENTITIES_TABLE_MODAL
-				})
+					expect.objectContaining({
+						accessor: 'accountName',
+						className: 'w-50',
+						label: 'Account Name'
+					})
+				],
+				entityLabel: 'Individuals',
+				title: 'Segment Membership'
 			})
 		);
 
-		const {dataSourceFn} = dispatchSpy.mock.calls.find(
-			([action]) =>
-				action.payload?.type === modalTypes.SEARCHABLE_ENTITIES_TABLE_MODAL
-		)[0].payload.props;
+		const {dataSourceFn} = mockModalProps;
 
 		API.individuals.search.mockClear();
 

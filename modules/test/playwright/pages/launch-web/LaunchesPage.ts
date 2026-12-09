@@ -10,8 +10,6 @@ import {clickAndExpectToBeVisible} from '../../utils/clickAndExpectToBeVisible';
 import {PORTLET_URLS} from '../../utils/portletUrls';
 import {waitForPageToBeLoaded} from '../../utils/waitForPageToBeLoaded';
 
-export type LaunchEntryManagerLabel = 'Web Content';
-
 export class LaunchesPage {
 	readonly page: Page;
 
@@ -58,11 +56,13 @@ export class LaunchesPage {
 		);
 	}
 
-	async openEntrySelector(
-		typeLabel: LaunchEntryManagerLabel
-	): Promise<FrameLocator> {
+	async openEntrySelector(typeLabel: string): Promise<FrameLocator> {
 		await clickAndExpectToBeVisible({
-			target: this.page.locator(`iframe[title="${typeLabel}"]`),
+			autoClick: true,
+			target: this.page.getByRole('menuitem', {
+				exact: true,
+				name: typeLabel,
+			}),
 			trigger: this.newEntryButton,
 		});
 
@@ -71,6 +71,26 @@ export class LaunchesPage {
 		await iframe.getByRole('main').waitFor();
 
 		return iframe;
+	}
+
+	async addObjectEntry(objectDefinitionLabel: string, title: string) {
+		const iframe = await this.openEntrySelector(objectDefinitionLabel);
+
+		await this.selectEntry(
+			iframe.getByText(title, {exact: true}).first(),
+			title
+		);
+	}
+
+	async addPageEntry(siteName: string, pageName: string) {
+		const iframe = await this.openEntrySelector('Page');
+
+		await this.selectScope(iframe, siteName);
+
+		await this.selectEntry(
+			iframe.getByText(pageName, {exact: true}).first(),
+			pageName
+		);
 	}
 
 	async addWebContentEntry(siteName: string, title: string) {
@@ -141,12 +161,14 @@ export class LaunchesPage {
 		await waitForPageToBeLoaded(this.page);
 	}
 
-	async previewOnPage(pageName: string): Promise<Page> {
+	async previewOnPage(siteName: string, pageName: string): Promise<Page> {
 		await this.previewButton.click();
 
 		const iframe = this.page.frameLocator(
 			'iframe[title="Select Page to Preview"]'
 		);
+
+		await iframe.getByRole('link', {exact: true, name: siteName}).click();
 
 		const pageNode = iframe.getByText(pageName, {exact: true});
 
@@ -166,9 +188,21 @@ export class LaunchesPage {
 	async publishLaunch() {
 		this.page.once('dialog', (dialog) => dialog.accept());
 
+		const publishedResponsePromise = this.page.waitForResponse(
+			(response) =>
+				response.request().method() === 'POST' &&
+				response.url().includes('publish_launch')
+		);
+
 		await this.publishButton.click();
 
-		await expect(this.publishedButton).toBeDisabled();
+		await publishedResponsePromise;
+
+		await expect(async () => {
+			await this.page.reload();
+
+			await expect(this.publishedButton).toBeDisabled({timeout: 1000});
+		}).toPass({timeout: 30000});
 
 		await waitForPageToBeLoaded(this.page);
 	}
@@ -234,11 +268,6 @@ export class LaunchesPage {
 			trigger: entry,
 		});
 
-		await expect(
-			this.getEntryRow(title).getByRole('link', {
-				exact: true,
-				name: title,
-			})
-		).toBeVisible();
+		await expect(this.getEntryRow(title)).toBeVisible();
 	}
 }

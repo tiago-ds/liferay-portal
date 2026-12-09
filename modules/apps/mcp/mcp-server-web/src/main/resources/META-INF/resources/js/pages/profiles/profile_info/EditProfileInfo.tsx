@@ -4,22 +4,28 @@
  */
 
 import ClayAlert from '@clayui/alert';
-import ClayButton from '@clayui/button';
+import ClayButton, {ClayButtonWithIcon} from '@clayui/button';
 import ClayLayout from '@clayui/layout';
 import ClayLoadingIndicator from '@clayui/loading-indicator';
 import {Form, FormikProvider, useFormik} from 'formik';
-import {navigate} from 'frontend-js-web';
-import React, {useEffect, useState} from 'react';
+import {navigate, sub} from 'frontend-js-web';
+import React, {useEffect, useRef, useState} from 'react';
 
 import {FormField} from '../../../components/forms/FormField';
 import {FormSection} from '../../../components/forms/FormSection';
 import {FormToggle} from '../../../components/forms/FormToggle';
+import useFocusFirstInvalidField from '../../../hooks/useFocusFirstInvalidField';
+import useRequest from '../../../hooks/useRequest';
 import ProfileService from '../../../services/ProfileService';
 import {
 	Profile,
 	ProfileFormValues,
 	ProfilePayload,
 } from '../../../types/Profile';
+import copyProfileURL from '../../../utils/copyProfileURL';
+import getProfileURL from '../../../utils/getProfileURL';
+import required from '../../../utils/required';
+import toIdentifier from '../../../utils/toIdentifier';
 import {openErrorToast, openSuccessToast} from '../../../utils/toasts';
 
 interface EditProfileInfoProps {
@@ -35,42 +41,21 @@ export default function EditProfileInfo({
 	portletNamespace,
 	profileERC,
 }: EditProfileInfoProps) {
-	const [loading, setLoading] = useState(Boolean(profileERC));
-	const [profile, setProfile] = useState<Profile | null>(null);
+	const {
+		data: profile,
+		error,
+		loading,
+	} = useRequest(ProfileService.getProfile, profileERC || null);
 
 	useEffect(() => {
-		if (!profileERC) {
-			return;
+		if (error) {
+			openErrorToast(error);
+
+			navigate(backURL);
 		}
+	}, [backURL, error]);
 
-		let isMounted = true;
-
-		ProfileService.getProfile(profileERC).then(({data, error}) => {
-			if (!isMounted) {
-				return;
-			}
-
-			if (error || !data) {
-				openErrorToast(
-					error ||
-						Liferay.Language.get('an-unexpected-error-occurred')
-				);
-
-				navigate(backURL);
-
-				return;
-			}
-
-			setProfile(data);
-			setLoading(false);
-		});
-
-		return () => {
-			isMounted = false;
-		};
-	}, [backURL, profileERC]);
-
-	if (loading) {
+	if (loading || error) {
 		return (
 			<div className="align-items-center d-flex justify-content-center mt-4">
 				<ClayLoadingIndicator />
@@ -88,6 +73,27 @@ export default function EditProfileInfo({
 	);
 }
 
+function toProfilePath(value: string): string {
+	return value
+		.toLowerCase()
+		.replace(/\s+/g, '-')
+		.replace(/[^a-z0-9-]/g, '');
+}
+
+function validateProfilePath(value: string): string | undefined {
+	const requiredError = required(value);
+
+	if (requiredError) {
+		return requiredError;
+	}
+
+	return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value)
+		? undefined
+		: Liferay.Language.get(
+				'please-enter-a-valid-profile-path-lowercase-letters-and-numbers-separated-by-single-hyphens'
+			);
+}
+
 interface ProfileFormProps {
 	backURL: string;
 	editProfileURL: string;
@@ -101,18 +107,26 @@ function ProfileForm({
 	portletNamespace,
 	profile,
 }: ProfileFormProps) {
+	const isDefaultProfile =
+		profile?.externalReferenceCode === 'L_MCP_SERVER_DEFAULT_PROFILE';
 	const isNew = !profile?.externalReferenceCode;
+
+	const [profilePathChanged, setProfilePathChanged] = useState(false);
+
+	const formRef = useRef<HTMLFormElement>(null);
 
 	const formik = useFormik<ProfileFormValues>({
 		initialValues: {
 			active: profile?.profileStatus?.key === 'active',
 			description: profile?.description ?? '',
 			name: profile?.name ?? '',
+			profilePath: profile?.profilePath ?? '',
 		},
 		onSubmit: async (values) => {
 			const payload: ProfilePayload = {
 				description: values.description,
 				name: values.name,
+				profilePath: values.profilePath,
 				profileStatus: {key: values.active ? 'active' : 'inactive'},
 			};
 
@@ -131,7 +145,7 @@ function ProfileForm({
 
 			if (saved) {
 				openSuccessToast(
-					Liferay.Util.sub(
+					sub(
 						Liferay.Language.get('x-was-saved-successfully'),
 						saved.name
 					)
@@ -154,21 +168,19 @@ function ProfileForm({
 		},
 	});
 
-	useEffect(() => {
-		if (!formik.submitCount) {
-			return;
-		}
+	useFocusFirstInvalidField(formRef, formik);
 
-		document
-			.querySelector<HTMLElement>(
-				'.profile-form .form-group.has-error input:not([type="hidden"]), .profile-form .form-group.has-error textarea'
-			)
-			?.focus();
-	}, [formik.submitCount]);
+	const {setFieldValue, values} = formik;
+
+	useEffect(() => {
+		if (isNew && !profilePathChanged) {
+			setFieldValue('profilePath', toIdentifier(values.name));
+		}
+	}, [isNew, profilePathChanged, setFieldValue, values.name]);
 
 	return (
 		<FormikProvider value={formik}>
-			<Form className="profile-form" noValidate>
+			<Form className="profile-form" noValidate ref={formRef}>
 				{isNew && (
 					<ClayAlert
 						displayType="info"
@@ -205,6 +217,47 @@ function ProfileForm({
 						label={Liferay.Language.get('title')}
 						name="name"
 						required
+					/>
+
+					<FormField
+						appendContent={
+							<ClayButtonWithIcon
+								aria-label={Liferay.Language.get('copy-url')}
+								disabled={
+									!isDefaultProfile && !values.profilePath
+								}
+								displayType="secondary"
+								onClick={() =>
+									copyProfileURL(values.profilePath)
+								}
+								symbol="copy"
+								title={Liferay.Language.get('copy-url')}
+							/>
+						}
+						disabled={isDefaultProfile}
+						helpMessage={
+							isDefaultProfile
+								? Liferay.Language.get(
+										'the-default-mcp-server-profile-has-no-profile-path'
+									)
+								: Liferay.Language.get(
+										'the-url-can-be-modified'
+									)
+						}
+						id="profilePath"
+						label={Liferay.Language.get('url')}
+						name="profilePath"
+						onChange={({target: {value}}) => {
+							setProfilePathChanged(true);
+
+							setFieldValue('profilePath', toProfilePath(value));
+						}}
+						prefixHelpMessage={getProfileURL('')}
+						prependContent="/"
+						required={!isDefaultProfile}
+						validate={
+							isDefaultProfile ? undefined : validateProfilePath
+						}
 					/>
 
 					<FormField

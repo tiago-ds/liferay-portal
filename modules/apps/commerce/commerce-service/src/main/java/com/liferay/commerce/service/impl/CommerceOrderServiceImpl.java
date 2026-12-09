@@ -13,7 +13,9 @@ import com.liferay.commerce.constants.CommerceOrderConstants;
 import com.liferay.commerce.context.CommerceContext;
 import com.liferay.commerce.helper.CommerceAccountHelper;
 import com.liferay.commerce.internal.order.comparator.CommerceOrderModifiedDateComparator;
+import com.liferay.commerce.internal.util.CommerceAddressUtil;
 import com.liferay.commerce.model.CommerceOrder;
+import com.liferay.commerce.service.CommerceAddressService;
 import com.liferay.commerce.service.base.CommerceOrderServiceBaseImpl;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.aop.AopService;
@@ -36,6 +38,7 @@ import java.math.BigDecimal;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -122,6 +125,9 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 		else {
 			_commerceOrderModelResourcePermission.check(
 				getPermissionChecker(), commerceOrder, ActionKeys.UPDATE);
+
+			_checkManageCommerceOrderPaymentMethodsPermission(
+				commerceOrder, commercePaymentMethodKey);
 
 			_portletResourcePermission.check(
 				getPermissionChecker(), commerceOrder.getGroupId(),
@@ -687,6 +693,10 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 		_commerceOrderModelResourcePermission.check(
 			getPermissionChecker(), commerceOrderId, ActionKeys.UPDATE);
 
+		if (billingAddressId > 0) {
+			_commerceAddressService.getCommerceAddress(billingAddressId);
+		}
+
 		return commerceOrderLocalService.updateBillingAddress(
 			commerceOrderId, billingAddressId);
 	}
@@ -719,6 +729,9 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 		CommerceOrder originalCommerceOrder =
 			commerceOrder.cloneWithOriginalValues();
 
+		_checkManageCommerceOrderPaymentMethodsPermission(
+			originalCommerceOrder, commerceOrder.getCommercePaymentMethodKey());
+
 		if (commerceOrder.getPaymentStatus() !=
 				originalCommerceOrder.getPaymentStatus()) {
 
@@ -736,6 +749,9 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 			originalCommerceOrder.getTotal(),
 			originalCommerceOrder.getTotalDiscountAmount(),
 			originalCommerceOrder.getTotalWithTaxAmount());
+		_validateCommerceAddresses(
+			commerceOrder.getBillingAddressId(), originalCommerceOrder,
+			commerceOrder.getShippingAddressId());
 
 		return commerceOrderLocalService.updateCommerceOrder(commerceOrder);
 	}
@@ -750,19 +766,23 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 			String shippingOptionName, BigDecimal subtotal, BigDecimal total)
 		throws PortalException {
 
-		CommerceOrder commerceOrder =
-			commerceOrderLocalService.getCommerceOrder(commerceOrderId);
+		CommerceOrder commerceOrder = commerceOrderPersistence.findByPrimaryKey(
+			commerceOrderId);
 
 		_commerceOrderModelResourcePermission.check(
 			getPermissionChecker(), commerceOrder, ActionKeys.UPDATE);
 
+		_checkManageCommerceOrderPaymentMethodsPermission(
+			commerceOrder, commercePaymentMethodKey);
 		_checkManageCommerceOrderPricesPermission(
-			commerceOrder, commerceOrder.getShippingAmount(),
+			commerceOrder, shippingAmount,
 			commerceOrder.getShippingWithTaxAmount(), subtotal,
 			commerceOrder.getSubtotalWithTaxAmount(),
 			commerceOrder.getTaxAmount(), total,
 			commerceOrder.getTotalDiscountAmount(),
 			commerceOrder.getTotalWithTaxAmount());
+		_validateCommerceAddresses(
+			billingAddressId, commerceOrder, shippingAddressId);
 
 		return commerceOrderLocalService.updateCommerceOrder(
 			externalReferenceCode, commerceOrderId, billingAddressId,
@@ -784,16 +804,20 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 			BigDecimal totalDiscountAmount, BigDecimal totalWithTaxAmount)
 		throws PortalException {
 
-		CommerceOrder commerceOrder =
-			commerceOrderLocalService.getCommerceOrder(commerceOrderId);
+		CommerceOrder commerceOrder = commerceOrderPersistence.findByPrimaryKey(
+			commerceOrderId);
 
 		_commerceOrderModelResourcePermission.check(
 			getPermissionChecker(), commerceOrder, ActionKeys.UPDATE);
 
+		_checkManageCommerceOrderPaymentMethodsPermission(
+			commerceOrder, commercePaymentMethodKey);
 		_checkManageCommerceOrderPricesPermission(
 			commerceOrder, shippingAmount, shippingWithTaxAmount, subtotal,
 			subtotalWithTaxAmount, taxAmount, total, totalDiscountAmount,
 			totalWithTaxAmount);
+		_validateCommerceAddresses(
+			billingAddressId, commerceOrder, shippingAddressId);
 
 		return commerceOrderLocalService.updateCommerceOrder(
 			externalReferenceCode, commerceOrderId, billingAddressId,
@@ -939,9 +963,15 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 			long commerceOrderId, String commercePaymentMethodKey)
 		throws PortalException {
 
+		CommerceOrder commerceOrder = commerceOrderPersistence.findByPrimaryKey(
+			commerceOrderId);
+
 		_commerceOrderModelResourcePermission.check(
-			getPermissionChecker(), commerceOrderId,
+			getPermissionChecker(), commerceOrder,
 			CommerceOrderActionKeys.CHECKOUT_COMMERCE_ORDER);
+
+		_checkManageCommerceOrderPaymentMethodsPermission(
+			commerceOrder, commercePaymentMethodKey);
 
 		return commerceOrderLocalService.updateCommercePaymentMethodKey(
 			commerceOrderId, commercePaymentMethodKey);
@@ -1053,6 +1083,10 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 		_commerceOrderModelResourcePermission.check(
 			getPermissionChecker(), commerceOrderId, ActionKeys.UPDATE);
 
+		if (shippingAddressId > 0) {
+			_commerceAddressService.getCommerceAddress(shippingAddressId);
+		}
+
 		return commerceOrderLocalService.updateShippingAddress(
 			commerceOrderId, shippingAddressId);
 	}
@@ -1082,6 +1116,9 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 
 		CommerceOrder commerceOrder = commerceOrderPersistence.findByPrimaryKey(
 			commerceOrderId);
+
+		_commerceOrderModelResourcePermission.check(
+			getPermissionChecker(), commerceOrder, ActionKeys.UPDATE);
 
 		if (deliveryCommerceTermEntryId > 0) {
 			_portletResourcePermission.check(
@@ -1116,6 +1153,30 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 				getPermissionChecker(), accountEntry.getAccountEntryGroup(),
 				action);
 		}
+		else if (!_portletResourcePermission.contains(
+					getPermissionChecker(), groupId,
+					CommerceOrderActionKeys.MANAGE_ALL_ACCOUNTS)) {
+
+			_accountEntryModelResourcePermission.check(
+				getPermissionChecker(), accountEntryId, ActionKeys.VIEW);
+		}
+	}
+
+	private void _checkManageCommerceOrderPaymentMethodsPermission(
+			CommerceOrder commerceOrder, String commercePaymentMethodKey)
+		throws PortalException {
+
+		if (commerceOrder.isOpen() ||
+			Objects.equals(
+				commerceOrder.getCommercePaymentMethodKey(),
+				commercePaymentMethodKey)) {
+
+			return;
+		}
+
+		_portletResourcePermission.check(
+			getPermissionChecker(), commerceOrder.getGroupId(),
+			CommerceOrderActionKeys.MANAGE_COMMERCE_ORDER_PAYMENT_METHODS);
 	}
 
 	private void _checkManageCommerceOrderPricesPermission(
@@ -1203,6 +1264,32 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 			getUserId(), groupId);
 	}
 
+	private void _validateCommerceAddresses(
+			long billingAddressId, CommerceOrder commerceOrder,
+			long shippingAddressId)
+		throws PortalException {
+
+		if ((billingAddressId > 0) &&
+			(billingAddressId != commerceOrder.getBillingAddressId())) {
+
+			_commerceAddressService.getCommerceAddress(billingAddressId);
+
+			CommerceAddressUtil.validateCommerceAddress(
+				commerceOrder.getCommerceAccountId(), billingAddressId,
+				commerceOrder.getCommerceOrderId());
+		}
+
+		if ((shippingAddressId > 0) &&
+			(shippingAddressId != commerceOrder.getShippingAddressId())) {
+
+			_commerceAddressService.getCommerceAddress(shippingAddressId);
+
+			CommerceAddressUtil.validateCommerceAddress(
+				commerceOrder.getCommerceAccountId(), shippingAddressId,
+				commerceOrder.getCommerceOrderId());
+		}
+	}
+
 	@Reference
 	private AccountEntryLocalService _accountEntryLocalService;
 
@@ -1214,6 +1301,9 @@ public class CommerceOrderServiceImpl extends CommerceOrderServiceBaseImpl {
 
 	@Reference
 	private CommerceAccountHelper _commerceAccountHelper;
+
+	@Reference
+	private CommerceAddressService _commerceAddressService;
 
 	@Reference(
 		target = "(model.class.name=com.liferay.commerce.model.CommerceOrder)"

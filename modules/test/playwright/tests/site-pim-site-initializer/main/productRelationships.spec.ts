@@ -68,7 +68,7 @@ async function openRelationships(
 
 test(
 	'Relate a product to another one',
-	{tag: ['@LPD-105923']},
+	{tag: ['@LPD-105923', '@LPD-110088']},
 	async ({productPage, productRelationshipsPage, productsPage}) => {
 		const productTitle1 = getRandomString();
 		const productTitle2 = getRandomString();
@@ -87,7 +87,10 @@ test(
 			await productRelationshipsPage.addRelationships([productTitle2]);
 
 			await test.step('Both products list each other', async () => {
-				await expect(productRelationshipsPage.rows).toHaveCount(1);
+				await expect(productRelationshipsPage.rows).toHaveCount(2);
+				await expect(
+					productRelationshipsPage.getViewingLabel(productTitle1)
+				).toBeVisible();
 
 				await openRelationships(
 					productTitle2,
@@ -96,10 +99,21 @@ test(
 					productsPage
 				);
 
-				await expect(productRelationshipsPage.rows).toHaveCount(1);
+				await expect(productRelationshipsPage.rows).toHaveCount(2);
 				await expect(
 					productRelationshipsPage.getRelatedProduct(productTitle1)
 				).toBeVisible();
+			});
+
+			await test.step('Set a product as primary', async () => {
+				await productRelationshipsPage.clickItemAction(
+					'Set as Primary',
+					productTitle1
+				);
+
+				await expect(
+					productRelationshipsPage.getPrimaryCell(productTitle1)
+				).toHaveText('Yes');
 			});
 		}
 		finally {
@@ -107,6 +121,53 @@ test(
 
 			await productsPage.deleteProduct(productTitle1);
 			await productsPage.deleteProduct(productTitle2);
+		}
+	}
+);
+
+test(
+	'The relationship selector lists products but not product folders',
+	{tag: ['@LPD-118010']},
+	async ({
+		productFolderPage,
+		productPage,
+		productRelationshipsPage,
+		productsPage,
+	}) => {
+		const folderTitle = getRandomString();
+		const productTitle1 = getRandomString();
+		const productTitle2 = getRandomString();
+
+		try {
+			await productsPage.goto();
+
+			await productFolderPage.createFolder(folderTitle, 'Default');
+
+			await createProduct(productTitle1, productPage, productsPage);
+			await createProduct(productTitle2, productPage, productsPage);
+
+			await openRelationships(
+				productTitle1,
+				productPage,
+				productRelationshipsPage,
+				productsPage
+			);
+
+			await productRelationshipsPage.openSelector();
+
+			await expect(
+				productRelationshipsPage.getSelectorCheckbox(productTitle2)
+			).toBeVisible();
+			await expect(
+				productRelationshipsPage.getSelectorCheckbox(folderTitle)
+			).toBeHidden();
+		}
+		finally {
+			await productsPage.goto();
+
+			await productsPage.deleteProduct(productTitle1);
+			await productsPage.deleteProduct(productTitle2);
+			await productsPage.deleteProduct(folderTitle);
 		}
 	}
 );
@@ -137,7 +198,7 @@ test(
 			]);
 
 			await test.step('Every product lists the other two', async () => {
-				await expect(productRelationshipsPage.rows).toHaveCount(2);
+				await expect(productRelationshipsPage.rows).toHaveCount(3);
 
 				await openRelationships(
 					productTitle2,
@@ -146,7 +207,7 @@ test(
 					productsPage
 				);
 
-				await expect(productRelationshipsPage.rows).toHaveCount(2);
+				await expect(productRelationshipsPage.rows).toHaveCount(3);
 				await expect(
 					productRelationshipsPage.getRelatedProduct(productTitle1)
 				).toBeVisible();
@@ -161,7 +222,7 @@ test(
 					productsPage
 				);
 
-				await expect(productRelationshipsPage.rows).toHaveCount(2);
+				await expect(productRelationshipsPage.rows).toHaveCount(3);
 				await expect(
 					productRelationshipsPage.getRelatedProduct(productTitle1)
 				).toBeVisible();
@@ -205,7 +266,7 @@ test(
 				label: structureLabel,
 			});
 
-			await structureBuilderPage.saveStructure();
+			await structureBuilderPage.saveStructure({timeout: 20000});
 
 			await structureBuilderPage.publishStructure();
 
@@ -226,7 +287,7 @@ test(
 			await productRelationshipsPage.addRelationships([productTitle2]);
 
 			await test.step('Both products list each other', async () => {
-				await expect(productRelationshipsPage.rows).toHaveCount(1);
+				await expect(productRelationshipsPage.rows).toHaveCount(2);
 
 				await openRelationships(
 					productTitle2,
@@ -235,7 +296,7 @@ test(
 					productsPage
 				);
 
-				await expect(productRelationshipsPage.rows).toHaveCount(1);
+				await expect(productRelationshipsPage.rows).toHaveCount(2);
 				await expect(
 					productRelationshipsPage.getRelatedProduct(productTitle1)
 				).toBeVisible();
@@ -278,7 +339,7 @@ test(
 			await productRelationshipsPage.removeRelationship(productTitle3);
 
 			await test.step('The removed product keeps no relationship', async () => {
-				await expect(productRelationshipsPage.rows).toHaveCount(1);
+				await expect(productRelationshipsPage.rows).toHaveCount(2);
 				await expect(
 					productRelationshipsPage.getRelatedProduct(productTitle2)
 				).toBeVisible();
@@ -290,7 +351,7 @@ test(
 					productsPage
 				);
 
-				await expect(productRelationshipsPage.rows).toHaveCount(1);
+				await expect(productRelationshipsPage.rows).toHaveCount(2);
 				await expect(
 					productRelationshipsPage.getRelatedProduct(productTitle1)
 				).toBeVisible();
@@ -316,8 +377,8 @@ test(
 );
 
 test(
-	'View a related product from the row menu',
-	{tag: ['@LPD-109922']},
+	'Edit and view a related product from the row menu',
+	{tag: ['@LPD-109721', '@LPD-109922']},
 	async ({productPage, productRelationshipsPage, productsPage}) => {
 		const productTitle1 = getRandomString();
 		const productTitle2 = getRandomString();
@@ -335,12 +396,36 @@ test(
 
 			await productRelationshipsPage.addRelationships([productTitle2]);
 
-			await productRelationshipsPage.clickItemAction(
-				'View',
-				productTitle2
-			);
+			await test.step('View the related product as read only in a modal', async () => {
+				await productRelationshipsPage.clickItemAction(
+					'View',
+					productTitle2
+				);
 
-			await expect(productPage.title).toHaveValue(productTitle2);
+				await expect(productRelationshipsPage.viewModal).toBeVisible();
+
+				const titleInput =
+					productRelationshipsPage.viewModalFrame.locator(
+						'[name="ObjectField_title"]'
+					);
+
+				await expect(titleInput).toHaveValue(productTitle2);
+				await expect(titleInput).not.toBeEditable();
+
+				await productRelationshipsPage.viewModalCloseButton.click();
+
+				await expect(productRelationshipsPage.viewModal).toBeHidden();
+			});
+
+			await test.step('Edit the related product from the row menu', async () => {
+				await productRelationshipsPage.clickItemAction(
+					'Edit',
+					productTitle2
+				);
+
+				await expect(productPage.title).toHaveValue(productTitle2);
+				await expect(productPage.title).toBeEditable();
+			});
 		}
 		finally {
 			await productsPage.goto();

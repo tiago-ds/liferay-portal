@@ -136,45 +136,10 @@ public class AccountEntryOrganizationRelLocalServiceImpl
 	}
 
 	@Override
-	public void deleteAccountEntryOrganizationRelsByAccountEntryId(
-		long accountEntryId) {
-
-		for (AccountEntryOrganizationRel accountEntryOrganizationRel :
-				accountEntryOrganizationRelPersistence.findByAccountEntryId(
-					accountEntryId)) {
-
-			accountEntryOrganizationRelLocalService.
-				deleteAccountEntryOrganizationRel(accountEntryOrganizationRel);
-		}
-	}
-
-	@Override
-	public void deleteAccountEntryOrganizationRelsByOrganizationId(
-		long organizationId) {
-
-		for (AccountEntryOrganizationRel accountEntryOrganizationRel :
-				accountEntryOrganizationRelPersistence.findByOrganizationId(
-					organizationId)) {
-
-			accountEntryOrganizationRelLocalService.
-				deleteAccountEntryOrganizationRel(accountEntryOrganizationRel);
-		}
-	}
-
-	@Override
 	public AccountEntryOrganizationRel fetchAccountEntryOrganizationRel(
 		long accountEntryId, long organizationId) {
 
 		return accountEntryOrganizationRelPersistence.fetchByA_O(
-			accountEntryId, organizationId);
-	}
-
-	@Override
-	public AccountEntryOrganizationRel getAccountEntryOrganizationRel(
-			long accountEntryId, long organizationId)
-		throws PortalException {
-
-		return accountEntryOrganizationRelPersistence.findByA_O(
 			accountEntryId, organizationId);
 	}
 
@@ -187,28 +152,11 @@ public class AccountEntryOrganizationRelLocalServiceImpl
 	}
 
 	@Override
-	public List<AccountEntryOrganizationRel> getAccountEntryOrganizationRels(
-		long accountEntryId, int start, int end) {
-
-		return accountEntryOrganizationRelPersistence.findByAccountEntryId(
-			accountEntryId, start, end);
-	}
-
-	@Override
 	public List<AccountEntryOrganizationRel>
 		getAccountEntryOrganizationRelsByOrganizationId(long organizationId) {
 
 		return accountEntryOrganizationRelPersistence.findByOrganizationId(
 			organizationId);
-	}
-
-	@Override
-	public List<AccountEntryOrganizationRel>
-		getAccountEntryOrganizationRelsByOrganizationId(
-			long organizationId, int start, int end) {
-
-		return accountEntryOrganizationRelPersistence.findByOrganizationId(
-			organizationId, start, end);
 	}
 
 	@Override

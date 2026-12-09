@@ -20,9 +20,8 @@ exports[`SegmentEditor should render 1`] = `
             <a
               aria-label="Back"
               class="btn btn-monospaced btn-outline-borderless btn-outline-secondary btn-sm rounded-lg"
-              data-discover="true"
               data-tooltip-align="bottom"
-              href="/workspace/23/321/contacts/segments"
+              href="/segments"
               title="Back"
             >
               <svg
@@ -52,7 +51,7 @@ exports[`SegmentEditor should render 1`] = `
             class="ml-auto tbar-item"
           >
             <ul
-              class="base-edit-page-toolbar-actions tbar-nav"
+              class="base-edit-page-toolbar-actions justify-content-end tbar-nav"
               data-testid="toolbar-actions"
             >
               <li
@@ -60,7 +59,7 @@ exports[`SegmentEditor should render 1`] = `
               >
                 <a
                   class="rounded-lg btn btn-outline-borderless btn-sm btn-outline-secondary"
-                  href="/workspace/23/321/contacts/segments"
+                  href="/segments"
                 >
                   Cancel
                 </a>
@@ -81,8 +80,8 @@ exports[`SegmentEditor should render 1`] = `
         </ul>
       </nav>
       <div
-        aria-live="assertive"
         class="sr-only"
+        role="status"
       />
       <div
         class="base-edit-page-body"
@@ -94,7 +93,7 @@ exports[`SegmentEditor should render 1`] = `
           class="criteria-builder-section-main"
         >
           <div
-            class="base-edit-page-main py-4 container-fluid container-fluid-max-xl"
+            class="base-edit-page-main py-4 position-relative container-fluid container-fluid-max-xl"
           >
             <div
               class="form-group mb-0"

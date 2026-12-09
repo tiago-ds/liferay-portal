@@ -19,6 +19,8 @@ import com.liferay.document.library.kernel.service.DLFolderLocalService;
 import com.liferay.document.library.kernel.store.Store;
 import com.liferay.dynamic.data.mapping.constants.DDMStructureConstants;
 import com.liferay.dynamic.data.mapping.constants.DDMTemplateConstants;
+import com.liferay.dynamic.data.mapping.internal.util.DDMFormDeserializeUtil;
+import com.liferay.dynamic.data.mapping.internal.util.DDMFormValuesDeserializeUtil;
 import com.liferay.dynamic.data.mapping.internal.util.DDMImpl;
 import com.liferay.dynamic.data.mapping.io.DDMFormDeserializer;
 import com.liferay.dynamic.data.mapping.io.DDMFormLayoutSerializer;
@@ -44,10 +46,8 @@ import com.liferay.dynamic.data.mapping.storage.DDMFormFieldValue;
 import com.liferay.dynamic.data.mapping.storage.DDMFormValues;
 import com.liferay.dynamic.data.mapping.util.DDM;
 import com.liferay.dynamic.data.mapping.util.DDMFieldsCounter;
-import com.liferay.dynamic.data.mapping.util.DDMFormDeserializeUtil;
 import com.liferay.dynamic.data.mapping.util.DDMFormFieldValueTransformer;
 import com.liferay.dynamic.data.mapping.util.DDMFormSerializeUtil;
-import com.liferay.dynamic.data.mapping.util.DDMFormValuesDeserializeUtil;
 import com.liferay.dynamic.data.mapping.util.DDMFormValuesTransformer;
 import com.liferay.dynamic.data.mapping.validator.DDMFormValidationException.MustNotDuplicateFieldName;
 import com.liferay.expando.kernel.model.ExpandoColumn;
@@ -111,7 +111,6 @@ import java.io.InputStream;
 
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 
 import java.text.DateFormat;
@@ -1990,22 +1989,8 @@ public class DynamicDataMappingUpgradeProcess extends UpgradeProcess {
 
 		protected Locale getDefaultLocale(Element dynamicElementElement) {
 			if (dynamicElementElement == null) {
-				String locale = null;
-
-				try {
-					locale = UpgradeProcessUtil.getDefaultLanguageId(
-						_companyId);
-				}
-				catch (SQLException sqlException) {
-					_log.error(
-						"Unable to get default locale for company " +
-							_companyId,
-						sqlException);
-
-					throw new RuntimeException(sqlException);
-				}
-
-				return LocaleUtil.fromLanguageId(locale);
+				return LocaleUtil.fromLanguageId(
+					UpgradeProcessUtil.getDefaultLanguageId(_companyId));
 			}
 
 			String defaultLanguageId = dynamicElementElement.attributeValue(

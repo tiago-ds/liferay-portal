@@ -24,7 +24,7 @@ import GovernanceService, {
 	FacetBucket,
 	MILLISECONDS_PER_DAY,
 } from '../GovernanceService';
-import getAllSectionHref, {getSpaceFilters} from '../getAllSectionHref';
+import getSectionHref, {getSpaceFilters} from '../getSectionHref';
 import {GovernanceAdditionalProps} from '../types';
 
 const CHART_HEIGHT = 36;
@@ -101,7 +101,7 @@ export function ContentProgress({
 	const [buckets, setBuckets] = useState<FacetBucket[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [timeRangeDays, setTimeRangeDays] = useState(DEFAULT_TIME_RANGE_DAYS);
-	const {space} = useContext(GovernanceContext);
+	const {groupIds, space} = useContext(GovernanceContext);
 
 	useEffect(() => {
 		let stale = false;
@@ -112,7 +112,7 @@ export function ContentProgress({
 
 			const {data, error} = await GovernanceService.getContentProgress(
 				additionalProps.contentProgressFilter,
-				space.siteId,
+				groupIds,
 				timeRangeDays
 			);
 
@@ -129,7 +129,7 @@ export function ContentProgress({
 		return () => {
 			stale = true;
 		};
-	}, [additionalProps.contentProgressFilter, space.siteId, timeRangeDays]);
+	}, [additionalProps.contentProgressFilter, groupIds, timeRangeDays]);
 
 	const segments = useMemo(() => {
 		const createdSince = toDatePart(
@@ -138,7 +138,7 @@ export function ContentProgress({
 		const spaceFilters = getSpaceFilters(space);
 
 		return getSegments(buckets ?? [], (statuses) =>
-			getAllSectionHref(additionalProps.allSectionFDSName, {
+			getSectionHref('all', additionalProps.allSectionFDSName, {
 				filters: [
 					{
 						id: FDS_FILTER_ID.STATUS,

@@ -185,9 +185,10 @@ describe('AIAssistantHost', () => {
 			'__LIFERAY_AI_ASSISTANT_SINGLETON__'
 		] = {
 			eventBound: true,
+			expandedPreferences: new Map(),
 			hostMounted: true,
 			listeners: new Set(),
-			state: {command: null},
+			state: {command: null, expanded: false},
 		};
 
 		hostContainerStub = document.createElement('div');
@@ -795,6 +796,22 @@ describe('AIAssistantHost', () => {
 		).toBeInTheDocument();
 	});
 
+	it('opens an expanded dropdown command as a sidebar that can be minimized', async () => {
+		await renderAndOpen({defaultExpanded: true, presentation: 'dropdown'});
+
+		const sidebar = await waitForSidebarOpen();
+
+		await act(async () => {
+			fireEvent.click(
+				within(sidebar).getByRole('button', {name: 'minimize'})
+			);
+		});
+
+		expect(
+			screen.getByRole('button', {name: 'maximize'})
+		).toBeInTheDocument();
+	});
+
 	it('renders the panel header actions as small buttons', async () => {
 		await renderAndOpen();
 
@@ -1384,6 +1401,42 @@ describe('AIAssistantHost', () => {
 			expect(mockPostChat).toHaveBeenCalledTimes(1);
 		});
 
+		it('keeps the greeting of the first command when a later command omits newSession', async () => {
+			const fakeEventSource = createFakeEventSource();
+
+			mockCreateEventSource.mockResolvedValue(fakeEventSource as never);
+
+			await act(async () => {
+				renderHost();
+			});
+
+			await act(async () => {
+				open({
+					instructionDefinitionScope: 'test-scope',
+					triggerId: 'trigger-1',
+				});
+			});
+
+			await act(async () => {
+				fakeEventSource.emit('Subscribe', 'ref-1');
+			});
+
+			await act(async () => {
+				open({
+					initialMessage: 'second message',
+					instructionDefinitionScope: 'test-scope',
+					triggerId: 'trigger-2',
+				});
+			});
+
+			expect(
+				screen.getByText(
+					'hi-i-can-help-you-generate-content-titles-tags-or-translate-your-work'
+				)
+			).toBeInTheDocument();
+			expect(mockPostChat).not.toHaveBeenCalled();
+		});
+
 		it('resets the conversation when a later command sets newSession', async () => {
 			const fakeEventSource1 = createFakeEventSource();
 			const fakeEventSource2 = createFakeEventSource();
@@ -1440,6 +1493,28 @@ describe('AIAssistantHost', () => {
 			expect(mockPostChat).toHaveBeenLastCalledWith(
 				expect.objectContaining({message: 'second message'})
 			);
+		});
+
+		it('shows the greeting of the first command', async () => {
+			mockCreateEventSource.mockResolvedValue(
+				createFakeEventSource() as never
+			);
+
+			await act(async () => {
+				renderHost();
+			});
+
+			await act(async () => {
+				open({
+					greeting: 'Hi! Describe the fragment you need.',
+					instructionDefinitionScope: 'test-scope',
+					triggerId: 'trigger-1',
+				});
+			});
+
+			expect(
+				screen.getByText('Hi! Describe the fragment you need.')
+			).toBeInTheDocument();
 		});
 
 		it('starts the new session with only the new command context', async () => {
@@ -1523,5 +1598,87 @@ describe('AIAssistantHost', () => {
 				})
 			);
 		});
+	});
+
+	describe('container', () => {
+		let container: HTMLDivElement;
+
+		beforeEach(() => {
+			container = document.createElement('div');
+
+			container.id = 'ai-assistant-container';
+
+			document.body.appendChild(container);
+		});
+
+		afterEach(() => {
+			container.remove();
+
+			jest.restoreAllMocks();
+		});
+
+		it('renders a command with a container inside it', async () => {
+			await renderAndOpen({
+				containerId: 'ai-assistant-container',
+				presentation: 'sidebar',
+			});
+
+			expect(
+				within(container).getByRole('complementary', {
+					name: 'ai-assistant',
+				})
+			).toBeInTheDocument();
+			expect(screen.getAllByRole('complementary')).toHaveLength(1);
+
+			await act(async () => {
+				fireEvent.click(
+					within(container).getByRole('button', {name: 'close'})
+				);
+			});
+
+			expect(container).toBeEmptyDOMElement();
+		});
+
+		it('minimizes an expanded command with a container to a dropdown', async () => {
+			await renderAndOpen({
+				containerId: 'ai-assistant-container',
+				defaultExpanded: true,
+				presentation: 'dropdown',
+			});
+
+			await act(async () => {
+				fireEvent.click(
+					within(container).getByRole('button', {name: 'minimize'})
+				);
+			});
+
+			expect(container).toBeEmptyDOMElement();
+			expect(
+				screen.getByRole('button', {name: 'maximize'})
+			).toBeInTheDocument();
+		});
+
+		it('warns when the container is not found', async () => {
+			const warn = jest.spyOn(console, 'warn').mockImplementation();
+
+			await renderAndOpen({
+				containerId: 'missing-container',
+				presentation: 'sidebar',
+			});
+
+			expect(warn).toHaveBeenCalledWith(
+				'AI Assistant container missing-container was not found'
+			);
+		});
+	});
+
+	it('renders the trigger with the given size', async () => {
+		await act(async () => {
+			renderHost({size: 'sm'});
+		});
+
+		expect(screen.getByRole('button', {name: 'ai-assistant'})).toHaveClass(
+			'btn-sm'
+		);
 	});
 });

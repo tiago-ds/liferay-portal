@@ -215,9 +215,7 @@ public class StaticSiteExporterTest {
 				staticSiteExportReport.getResourceFailures(),
 				StaticSiteExportReport.Failure::getURL);
 
-			Assert.assertEquals(
-				resourceFailureURLs.toString(), List.of(imageURL),
-				resourceFailureURLs);
+			Assert.assertEquals(List.of(imageURL), resourceFailureURLs);
 
 			List<StaticSiteExportEntry> staticSiteExportEntries =
 				staticSiteExport.getStaticSiteExportEntries();
@@ -791,10 +789,6 @@ public class StaticSiteExporterTest {
 		List<StaticSiteExportEntry> staticSiteExportEntries =
 			staticSiteExport.getStaticSiteExportEntries();
 
-		Assert.assertEquals(
-			staticSiteExportEntries.toString(), 1,
-			staticSiteExportEntries.size());
-
 		LayoutStaticSiteExportEntry layoutStaticSiteExportEntry =
 			(LayoutStaticSiteExportEntry)staticSiteExportEntries.get(0);
 
@@ -809,6 +803,10 @@ public class StaticSiteExporterTest {
 		Assert.assertThat(
 			layoutStaticSiteExportEntry.getHTML(),
 			CoreMatchers.containsString(layout.getName(LocaleUtil.US)));
+
+		Assert.assertEquals(
+			staticSiteExportEntries.toString(), 1,
+			staticSiteExportEntries.size());
 
 		List<StaticSiteExportResource> staticSiteExportResources =
 			staticSiteExport.getStaticSiteExportResources();

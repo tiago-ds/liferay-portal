@@ -125,7 +125,7 @@ public class CommerceMediaServletTest {
 
 		AccountGroup accountGroup =
 			CommerceAccountTestUtil.addAccountGroupAndAccountRel(
-				_group.getCompanyId(), RandomTestUtil.randomString(),
+				RandomTestUtil.randomString(),
 				AccountConstants.ACCOUNT_GROUP_TYPE_STATIC,
 				_accountEntry.getAccountEntryId(), _serviceContext);
 
@@ -308,7 +308,7 @@ public class CommerceMediaServletTest {
 		Assert.assertEquals(
 			HttpServletResponse.SC_OK, mockHttpServletResponse.getStatus());
 
-		accountGroup = _accountGroupLocalService.getDefaultAccountGroup(
+		accountGroup = _accountGroupLocalService.checkGuestAccountGroup(
 			_group.getCompanyId());
 
 		_accountGroupRelLocalService.addAccountGroupRel(

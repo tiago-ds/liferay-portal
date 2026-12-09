@@ -39,19 +39,6 @@ import org.osgi.service.component.annotations.Reference;
 public class CompanyModelListener extends BaseModelListener<Company> {
 
 	@Override
-	public void onAfterRemove(Company company) {
-		try {
-			_configurationProvider.deleteCompanyConfiguration(
-				CTSettingsConfiguration.class, company.getCompanyId());
-		}
-		catch (PortalException portalException) {
-			if (_log.isWarnEnabled()) {
-				_log.warn(portalException);
-			}
-		}
-	}
-
-	@Override
 	public void onBeforeRemove(Company company) {
 		try {
 			_ctCollectionLocalService.deleteCompanyCTCollections(
@@ -65,23 +52,24 @@ public class CompanyModelListener extends BaseModelListener<Company> {
 				_ctCollectionTemplateLocalService.deleteCTCollectionTemplate(
 					ctCollectionTemplate);
 			}
+
+			CTPreferences ctPreferences =
+				_ctPreferencesLocalService.fetchCTPreferences(
+					company.getCompanyId(), 0);
+
+			if (ctPreferences != null) {
+				_ctPreferencesLocalService.deleteCTPreferences(ctPreferences);
+			}
+
+			for (CTRemote ctRemote :
+					_ctRemoteLocalService.getCTRemotes(
+						company.getCompanyId())) {
+
+				_ctRemoteLocalService.deleteCTRemote(ctRemote);
+			}
 		}
 		catch (PortalException portalException) {
 			throw new ModelListenerException(portalException);
-		}
-
-		CTPreferences ctPreferences =
-			_ctPreferencesLocalService.fetchCTPreferences(
-				company.getCompanyId(), 0);
-
-		if (ctPreferences != null) {
-			_ctPreferencesLocalService.deleteCTPreferences(ctPreferences);
-		}
-
-		for (CTRemote ctRemote :
-				_ctRemoteLocalService.getCTRemotes(company.getCompanyId())) {
-
-			_ctRemoteLocalService.deleteCTRemote(ctRemote);
 		}
 
 		for (CTSchemaVersion ctSchemaVersion :
@@ -96,6 +84,16 @@ public class CompanyModelListener extends BaseModelListener<Company> {
 					))) {
 
 			_ctSchemaVersionLocalService.deleteCTSchemaVersion(ctSchemaVersion);
+		}
+
+		try {
+			_configurationProvider.deleteCompanyConfiguration(
+				CTSettingsConfiguration.class, company.getCompanyId());
+		}
+		catch (PortalException portalException) {
+			if (_log.isWarnEnabled()) {
+				_log.warn(portalException);
+			}
 		}
 	}
 

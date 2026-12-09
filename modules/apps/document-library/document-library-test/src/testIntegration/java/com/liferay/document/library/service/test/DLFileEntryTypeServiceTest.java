@@ -174,8 +174,6 @@ public class DLFileEntryTypeServiceTest {
 		List<DDMStructure> ddmStructures = DLFileEntryTypeUtil.getDDMStructures(
 			dlFileEntryType);
 
-		Assert.assertEquals(ddmStructures.toString(), 1, ddmStructures.size());
-
 		ddmStructure = ddmStructures.get(0);
 
 		Locale[] availableLocales = LocaleUtil.fromLanguageIds(
@@ -195,6 +193,8 @@ public class DLFileEntryTypeServiceTest {
 			availableLocales, user.getLocale());
 
 		Assert.assertTrue(hasUserLocale);
+
+		Assert.assertEquals(ddmStructures.toString(), 1, ddmStructures.size());
 
 		_dlFileEntryTypeLocalService.deleteFileEntryType(dlFileEntryType);
 	}
@@ -343,7 +343,7 @@ public class DLFileEntryTypeServiceTest {
 		try {
 			LocaleThreadLocal.setSiteDefaultLocale(LocaleUtil.SPAIN);
 
-			String name = RandomTestUtil.randomString();
+			String name = RandomTestUtil.randomString(4001);
 			String description = RandomTestUtil.randomString();
 			DDMStructure ddmStructure = DDMStructureTestUtil.addStructure(
 				_group.getGroupId(), DLFileEntryMetadata.class.getName(),
@@ -537,7 +537,8 @@ public class DLFileEntryTypeServiceTest {
 			"defaultFileEntryTypeId", dlFileEntryTypes[0].getPrimaryKey());
 		serviceContext.setAttribute(
 			"dlFileEntryTypesSearchContainerPrimaryKeys",
-			ArrayUtil.toString(dlFileEntryTypes, "primaryKey"));
+			ArrayUtil.toString(
+				dlFileEntryTypes, DLFileEntryType.FILE_ENTRY_TYPE_ID_ACCESSOR));
 		serviceContext.setAttribute(
 			"restrictionType",
 			DLFolderConstants.RESTRICTION_TYPE_FILE_ENTRY_TYPES_AND_WORKFLOW);

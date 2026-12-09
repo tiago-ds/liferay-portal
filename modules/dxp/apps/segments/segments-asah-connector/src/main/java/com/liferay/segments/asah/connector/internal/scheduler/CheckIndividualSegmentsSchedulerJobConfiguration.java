@@ -16,7 +16,6 @@ import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.User;
-import com.liferay.portal.kernel.module.framework.ModuleServiceLifecycle;
 import com.liferay.portal.kernel.scheduler.SchedulerJobConfiguration;
 import com.liferay.portal.kernel.scheduler.TimeUnit;
 import com.liferay.portal.kernel.scheduler.TriggerConfiguration;
@@ -32,7 +31,6 @@ import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.segments.asah.connector.cache.AsahSegmentsEntryCache;
 import com.liferay.segments.asah.connector.internal.client.AsahFaroBackendClient;
-import com.liferay.segments.asah.connector.internal.client.AsahFaroBackendClientImpl;
 import com.liferay.segments.asah.connector.internal.client.model.Individual;
 import com.liferay.segments.asah.connector.internal.client.model.IndividualSegment;
 import com.liferay.segments.asah.connector.internal.client.model.Results;
@@ -80,7 +78,7 @@ public class CheckIndividualSegmentsSchedulerJobConfiguration
 
 	@Activate
 	protected void activate(Map<String, Object> properties) {
-		_asahFaroBackendClient = new AsahFaroBackendClientImpl(
+		_asahFaroBackendClient = new AsahFaroBackendClient(
 			_analyticsSettingsManager, _http);
 
 		modified(properties);
@@ -386,7 +384,7 @@ public class CheckIndividualSegmentsSchedulerJobConfiguration
 			_analyticsSettingsManager.getAnalyticsConfiguration(
 				segmentsEntry.getCompanyId());
 
-		int totalPages = (int)Math.ceil((double)totalElements / _DELTA);
+		int totalPages = Math.ceilDiv(totalElements, _DELTA);
 
 		int curPage = 1;
 
@@ -532,9 +530,6 @@ public class CheckIndividualSegmentsSchedulerJobConfiguration
 
 	@Reference
 	private Http _http;
-
-	@Reference(target = ModuleServiceLifecycle.PORTAL_INITIALIZED)
-	private ModuleServiceLifecycle _moduleServiceLifecycle;
 
 	@Reference
 	private Portal _portal;

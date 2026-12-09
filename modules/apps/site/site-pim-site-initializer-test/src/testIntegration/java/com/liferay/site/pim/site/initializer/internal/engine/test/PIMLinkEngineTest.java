@@ -41,6 +41,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import org.junit.After;
+import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.ClassRule;
@@ -66,6 +67,11 @@ public class PIMLinkEngineTest {
 		new AggregateTestRule(
 			new LiferayIntegrationTestRule(),
 			PermissionCheckerMethodTestRule.INSTANCE);
+
+	@AfterClass
+	public static void tearDownClass() throws Exception {
+		PIMTestUtil.deleteBasicProductObjectDefinitionTree();
+	}
 
 	@Before
 	public void setUp() throws Exception {
@@ -142,9 +148,7 @@ public class PIMLinkEngineTest {
 			null, sourceObjectEntry);
 
 		Assert.assertEquals(
-			pimLinkRelatedEntries.toString(), 2, pimLinkRelatedEntries.size());
-		Assert.assertFalse(
-			_containsPIMLink(pimLinkRelatedEntries, sourceObjectEntry));
+			pimLinkRelatedEntries.toString(), 3, pimLinkRelatedEntries.size());
 		Assert.assertTrue(
 			_containsPIMLink(pimLinkRelatedEntries, targetObjectEntry1));
 		Assert.assertTrue(
@@ -154,7 +158,7 @@ public class PIMLinkEngineTest {
 			"type in ('" + _TYPE + "')", sourceObjectEntry);
 
 		Assert.assertEquals(
-			pimLinkRelatedEntries.toString(), 2, pimLinkRelatedEntries.size());
+			pimLinkRelatedEntries.toString(), 3, pimLinkRelatedEntries.size());
 
 		pimLinkRelatedEntries = _pimLinkEngine.getPIMLinkRelatedEntries(
 			"type in ('" + RandomTestUtil.randomString() + "')",
@@ -174,13 +178,13 @@ public class PIMLinkEngineTest {
 			null, sourceObjectEntry);
 
 		Assert.assertEquals(
-			pimLinkRelatedEntries.toString(), 3, pimLinkRelatedEntries.size());
+			pimLinkRelatedEntries.toString(), 5, pimLinkRelatedEntries.size());
 
 		pimLinkRelatedEntries = _pimLinkEngine.getPIMLinkRelatedEntries(
 			"type in ('" + _TYPE + "')", sourceObjectEntry);
 
 		Assert.assertEquals(
-			pimLinkRelatedEntries.toString(), 2, pimLinkRelatedEntries.size());
+			pimLinkRelatedEntries.toString(), 3, pimLinkRelatedEntries.size());
 		Assert.assertTrue(
 			_containsPIMLink(pimLinkRelatedEntries, targetObjectEntry1));
 		Assert.assertFalse(
@@ -190,7 +194,7 @@ public class PIMLinkEngineTest {
 			"not (type in ('" + _TYPE + "'))", sourceObjectEntry);
 
 		Assert.assertEquals(
-			pimLinkRelatedEntries.toString(), 1, pimLinkRelatedEntries.size());
+			pimLinkRelatedEntries.toString(), 2, pimLinkRelatedEntries.size());
 		Assert.assertFalse(
 			_containsPIMLink(pimLinkRelatedEntries, targetObjectEntry1));
 		Assert.assertTrue(

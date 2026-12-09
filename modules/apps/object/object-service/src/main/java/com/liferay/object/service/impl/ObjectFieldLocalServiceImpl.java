@@ -13,7 +13,6 @@ import com.liferay.object.constants.ObjectFieldConstants;
 import com.liferay.object.constants.ObjectFieldSettingConstants;
 import com.liferay.object.constants.ObjectRelationshipConstants;
 import com.liferay.object.constants.ObjectValidationRuleSettingConstants;
-import com.liferay.object.definition.security.permission.resource.util.ObjectDefinitionResourcePermissionUtil;
 import com.liferay.object.definition.util.ObjectDefinitionThreadLocal;
 import com.liferay.object.definition.util.ObjectDefinitionUtil;
 import com.liferay.object.definition.util.ObjectDefinitionValidationThreadLocal;
@@ -36,6 +35,7 @@ import com.liferay.object.field.business.type.ObjectFieldBusinessType;
 import com.liferay.object.field.business.type.ObjectFieldBusinessTypeRegistry;
 import com.liferay.object.field.setting.util.ObjectFieldSettingUtil;
 import com.liferay.object.field.util.ObjectFieldUtil;
+import com.liferay.object.internal.definition.security.permission.resource.util.ObjectDefinitionResourcePermissionUtil;
 import com.liferay.object.internal.field.setting.contributor.DefaultObjectFieldSettingContributor;
 import com.liferay.object.internal.field.setting.contributor.FiltersObjectFieldSettingsContributor;
 import com.liferay.object.internal.field.setting.contributor.ObjectFieldSettingContributor;
@@ -56,7 +56,6 @@ import com.liferay.object.service.ObjectRelationshipLocalService;
 import com.liferay.object.service.ObjectStateFlowLocalService;
 import com.liferay.object.service.ObjectStateTransitionLocalService;
 import com.liferay.object.service.ObjectValidationRuleLocalService;
-import com.liferay.object.service.ObjectValidationRuleSettingLocalService;
 import com.liferay.object.service.ObjectViewLocalService;
 import com.liferay.object.service.base.ObjectFieldLocalServiceBaseImpl;
 import com.liferay.object.service.persistence.ObjectDefinitionPersistence;
@@ -64,6 +63,7 @@ import com.liferay.object.service.persistence.ObjectEntryPersistence;
 import com.liferay.object.service.persistence.ObjectFieldSettingPersistence;
 import com.liferay.object.service.persistence.ObjectLayoutColumnPersistence;
 import com.liferay.object.service.persistence.ObjectRelationshipPersistence;
+import com.liferay.object.service.persistence.ObjectValidationRuleSettingPersistence;
 import com.liferay.object.system.SystemObjectDefinitionManager;
 import com.liferay.object.system.SystemObjectDefinitionManagerRegistry;
 import com.liferay.petra.function.transform.TransformUtil;
@@ -77,7 +77,6 @@ import com.liferay.portal.kernel.dao.db.DB;
 import com.liferay.portal.kernel.dao.jdbc.CurrentConnection;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.exception.SystemException;
-import com.liferay.portal.kernel.feature.flag.FeatureFlagManagerUtil;
 import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.lazy.referencing.LazyReferencingThreadLocal;
 import com.liferay.portal.kernel.log.Log;
@@ -115,6 +114,7 @@ import com.liferay.portal.language.override.service.PLOEntryLocalService;
 import java.io.Serializable;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -126,7 +126,6 @@ import java.util.Set;
 
 import javax.crypto.spec.SecretKeySpec;
 
-import org.osgi.framework.BundleContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -917,7 +916,7 @@ public class ObjectFieldLocalServiceImpl
 	}
 
 	@Activate
-	protected void activate(BundleContext bundleContext) {
+	protected void activate() {
 		_defaultObjectFieldSettingContributor =
 			new DefaultObjectFieldSettingContributor(
 				_objectFieldSettingLocalService);
@@ -1081,18 +1080,6 @@ public class ObjectFieldLocalServiceImpl
 
 			_addObjectFieldColumn(dbTableName, objectField);
 
-			if (!objectDefinition.isUnmodifiableSystemObject() &&
-				Objects.equals(
-					dbTableName, objectDefinition.getExtensionDBTableName())) {
-
-				runSQL(
-					DynamicObjectDefinitionTableUtil.
-						getInsertMissingExtensionTableRowsSQL(
-							dbTableName,
-							objectDefinition.getPKObjectFieldDBColumnName(),
-							objectDefinition.getDBTableName()));
-			}
-
 			Object defaultValue = ObjectFieldSettingUtil.getDefaultValue(
 				null, objectField, null);
 
@@ -1101,9 +1088,7 @@ public class ObjectFieldLocalServiceImpl
 					ObjectFieldConstants.BUSINESS_TYPE_PICKLIST) &&
 				objectField.isState()) {
 
-				runSQL(
-					DynamicObjectDefinitionTableUtil.getUpdateDefaultValueSQL(
-						dbColumnName, dbType, defaultValue, dbTableName));
+				_updateDefaultValue(dbColumnName, dbTableName, defaultValue);
 			}
 
 			_objectEntryPersistence.clearCache();
@@ -1297,12 +1282,10 @@ public class ObjectFieldLocalServiceImpl
 				"Only allowed bundles can delete system object fields");
 		}
 
-		int count =
-			_objectValidationRuleSettingLocalService.
-				getObjectValidationRuleSettingsCount(
-					ObjectValidationRuleSettingConstants.
-						NAME_COMPOSITE_KEY_OBJECT_FIELD_ID,
-					String.valueOf(objectField.getObjectFieldId()));
+		int count = _objectValidationRuleSettingPersistence.countByN_V(
+			ObjectValidationRuleSettingConstants.
+				NAME_COMPOSITE_KEY_OBJECT_FIELD_ID,
+			String.valueOf(objectField.getObjectFieldId()));
 
 		if (count > 0) {
 			throw new RequiredObjectFieldException.
@@ -1630,6 +1613,29 @@ public class ObjectFieldLocalServiceImpl
 		}
 	}
 
+	private void _updateDefaultValue(
+		String dbColumnName, String dbTableName, Object defaultValue) {
+
+		try {
+			Connection connection = _currentConnection.getConnection(
+				objectFieldPersistence.getDataSource());
+
+			try (PreparedStatement preparedStatement =
+					connection.prepareStatement(
+						StringBundler.concat(
+							"update ", dbTableName, " set ", dbColumnName,
+							" = ? where ", dbColumnName, " is null"))) {
+
+				preparedStatement.setString(1, String.valueOf(defaultValue));
+
+				preparedStatement.executeUpdate();
+			}
+		}
+		catch (Exception exception) {
+			throw new SystemException(exception);
+		}
+	}
+
 	private ObjectField _updateObjectField(
 			String externalReferenceCode, long objectFieldId,
 			long listTypeDefinitionId, String businessType, String dbType,
@@ -1794,13 +1800,6 @@ public class ObjectFieldLocalServiceImpl
 	private void _validateBusinessType(
 			ObjectDefinition objectDefinition, String businessType)
 		throws PortalException {
-
-		if (!FeatureFlagManagerUtil.isEnabled(
-				objectDefinition.getCompanyId(), "LPD-11388") &&
-			businessType.equals(ObjectFieldConstants.BUSINESS_TYPE_LOCATION)) {
-
-			throw new UnsupportedOperationException();
-		}
 
 		if (Objects.equals(
 				objectDefinition.getStorageType(),
@@ -2258,8 +2257,8 @@ public class ObjectFieldLocalServiceImpl
 	private ObjectValidationRuleLocalService _objectValidationRuleLocalService;
 
 	@Reference
-	private ObjectValidationRuleSettingLocalService
-		_objectValidationRuleSettingLocalService;
+	private ObjectValidationRuleSettingPersistence
+		_objectValidationRuleSettingPersistence;
 
 	@Reference
 	private ObjectViewLocalService _objectViewLocalService;

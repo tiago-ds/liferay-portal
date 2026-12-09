@@ -8,6 +8,7 @@ package com.liferay.launch.web.internal.servlet.taglib;
 import com.liferay.launch.web.internal.constants.LaunchPortletKeys;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.portal.kernel.feature.flag.FeatureFlagManagerUtil;
+import com.liferay.portal.kernel.launch.LaunchSetThreadLocal;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.servlet.taglib.BaseDynamicInclude;
@@ -18,7 +19,6 @@ import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.HttpComponentsUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.Portal;
-import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.kernel.util.WebKeys;
 import com.liferay.portal.template.react.renderer.ComponentDescriptor;
 import com.liferay.portal.template.react.renderer.ReactRenderer;
@@ -40,7 +40,13 @@ import org.osgi.service.component.annotations.Reference;
 /**
  * @author Alejandro Tardín
  */
-@Component(service = DynamicInclude.class)
+@Component(
+	property = {
+		"dynamic.include.key=/html/common/themes/body_top.jsp#post",
+		"dynamic.include.key=/html/common/themes/top_head.jsp#post"
+	},
+	service = DynamicInclude.class
+)
 public class LaunchPreviewTopbarDynamicInclude extends BaseDynamicInclude {
 
 	@Override
@@ -61,7 +67,7 @@ public class LaunchPreviewTopbarDynamicInclude extends BaseDynamicInclude {
 
 		JspWriter jspWriter = pageContext.getOut();
 
-		if (Objects.equals(key, _KEY_TOP_HEAD)) {
+		if (Objects.equals(key, "/html/common/themes/top_head.jsp#post")) {
 			_writeCSSLink(httpServletRequest, jspWriter);
 
 			return;
@@ -78,8 +84,7 @@ public class LaunchPreviewTopbarDynamicInclude extends BaseDynamicInclude {
 					"{LaunchPreviewTopbar} from launch-web",
 					portletNamespace + "PreviewTopbar", null, true),
 				HashMapBuilder.<String, Object>put(
-					"launchSetId",
-					ParamUtil.getLong(httpServletRequest, "previewLaunchSetId")
+					"launchSetId", LaunchSetThreadLocal.getLaunchSetId()
 				).put(
 					"noLaunchURL", _getNoLaunchURL(httpServletRequest)
 				).build(),
@@ -92,18 +97,10 @@ public class LaunchPreviewTopbarDynamicInclude extends BaseDynamicInclude {
 		}
 	}
 
-	@Override
-	public void register(DynamicIncludeRegistry dynamicIncludeRegistry) {
-		dynamicIncludeRegistry.register(_KEY_BODY_TOP);
-		dynamicIncludeRegistry.register(_KEY_TOP_HEAD);
-	}
-
 	private ThemeDisplay _getLaunchPreviewThemeDisplay(
 		HttpServletRequest httpServletRequest) {
 
-		if (Validator.isNull(
-				ParamUtil.getString(
-					httpServletRequest, "previewLaunchSetId")) ||
+		if (!LaunchSetThreadLocal.isLaunchSetModePreview() ||
 			!Objects.equals(
 				Constants.PREVIEW,
 				ParamUtil.getString(httpServletRequest, "p_l_mode"))) {
@@ -127,7 +124,7 @@ public class LaunchPreviewTopbarDynamicInclude extends BaseDynamicInclude {
 
 	private String _getNoLaunchURL(HttpServletRequest httpServletRequest) {
 		return HttpComponentsUtil.setParameter(
-			_portal.getCurrentURL(httpServletRequest), "previewLaunchSetId", 0);
+			_portal.getCurrentURL(httpServletRequest), "p_launch_set_id", 0);
 	}
 
 	private void _writeCSSLink(
@@ -143,12 +140,6 @@ public class LaunchPreviewTopbarDynamicInclude extends BaseDynamicInclude {
 						"/css/LaunchPreviewTopbar.css"),
 				"\" rel=\"stylesheet\" type=\"text/css\" />"));
 	}
-
-	private static final String _KEY_BODY_TOP =
-		"/html/common/themes/body_top.jsp#post";
-
-	private static final String _KEY_TOP_HEAD =
-		"/html/common/themes/top_head.jsp#post";
 
 	private static final Log _log = LogFactoryUtil.getLog(
 		LaunchPreviewTopbarDynamicInclude.class);

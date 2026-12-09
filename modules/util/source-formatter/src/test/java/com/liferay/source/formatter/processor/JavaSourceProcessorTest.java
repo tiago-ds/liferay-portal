@@ -117,6 +117,88 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	}
 
 	@Test
+	public void testCollectionAssertionOrder() throws Exception {
+		test(
+			SourceProcessorTestParameters.create(
+				"CollectionAssertionOrderTest.testjava"
+			).addExpectedMessage(
+				"Move the assertion on \"files.length\" at line \"35\" after " +
+					"line \"41\", where the elements are last used",
+				35
+			).addExpectedMessage(
+				"Move the assertion on \"actions.size()\" at line \"47\" " +
+					"after line \"49\", where the elements are last used",
+				47
+			).addExpectedMessage(
+				"Move the assertion on \"values.size()\" at line \"53\" " +
+					"after line \"58\", where the elements are last used",
+				53
+			).addExpectedMessage(
+				"Move the assertion on \"filters.size()\" at line \"64\" " +
+					"after line \"67\", where the elements are last used",
+				64
+			).addExpectedMessage(
+				"Move the assertion on \"filters.size()\" at line \"71\" " +
+					"after line \"73\", where the elements are last used",
+				71
+			).addExpectedMessage(
+				"Move the assertion on \"mappingTypes.size()\" at line " +
+					"\"86\" after line \"94\", where the elements are last " +
+						"used",
+				86
+			).addExpectedMessage(
+				"Move the assertion on \"subtypes.length\" at line \"90\" " +
+					"after line \"94\", where the elements are last used",
+				90
+			).addExpectedMessage(
+				"Move the assertion on \"primaryDropdownItems.size()\" at " +
+					"line \"101\" after line \"107\", where the elements are " +
+						"last used",
+				101
+			).addExpectedMessage(
+				"Move the assertion on \"tags.size()\" at line \"125\" after " +
+					"line \"133\", where the elements are last used",
+				125
+			).addExpectedMessage(
+				"Move the assertion on \"logRecords.size()\" at line \"143\" " +
+					"after line \"145\", where the elements are last used",
+				143
+			).addExpectedMessage(
+				"Move the assertion on \"values.size()\" at line \"149\" " +
+					"after line \"153\", where the elements are last used",
+				149
+			).addExpectedMessage(
+				"Move the assertion on \"roles.size()\" at line \"165\" " +
+					"after line \"167\", where the elements are last used",
+				165
+			).addExpectedMessage(
+				"Move the assertion on \"headers.size()\" at line \"173\" " +
+					"after line \"174\", where the elements are last used",
+				173
+			).addExpectedMessage(
+				"Move the assertion on \"filters.size()\" at line \"182\" " +
+					"after line \"185\", where the elements are last used",
+				182
+			).addExpectedMessage(
+				"Move the assertion on \"filters.size()\" at line \"189\" " +
+					"after line \"191\", where the elements are last used",
+				189
+			).addExpectedMessage(
+				"Move the assertion on \"values.size()\" at line \"195\" " +
+					"after line \"199\", where the elements are last used",
+				195
+			).addExpectedMessage(
+				"Move the assertion on \"names.size()\" at line \"207\" " +
+					"after line \"211\", where the elements are last used",
+				207
+			).addExpectedMessage(
+				"Move the assertion on \"actions.keySet()\" at line \"215\" " +
+					"after line \"217\", where the elements are last used",
+				215
+			));
+	}
+
+	@Test
 	public void testCombineIfStatementAndReturn() throws Exception {
 		test("CombineIfStatementAndReturn.testjava");
 	}
@@ -129,6 +211,14 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	@Test
 	public void testCommentStyling() throws Exception {
 		test("CommentStyling.testjava");
+	}
+
+	@Test
+	public void testComponentEnabledAttribute() throws Exception {
+		test("ComponentEnabledAttribute1.testjava");
+		test("ComponentEnabledAttribute2.testjava");
+		test("ComponentEnabledAttribute3.testjava");
+		test("ComponentEnabledAttribute4.testjava");
 	}
 
 	@Test
@@ -231,6 +321,42 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 			"Else statement is not needed because of the \"return\" " +
 				"statement on line 17",
 			19);
+	}
+
+	@Test
+	public void testEmptySafeCloseable() throws Exception {
+		String message =
+			"Use \"SafeCloseable.EMPTY\" instead of an empty lambda";
+		String notRequireThisMessage =
+			"Reference to variable \"_safeCloseable\" does not need \".this\"";
+		String ternaryOperatorMessage =
+			"Use if-else-statement instead of ternary conditional operator " +
+				"for better readability";
+
+		test(
+			SourceProcessorTestParameters.create(
+				"EmptySafeCloseable.testjava"
+			).addExpectedMessage(
+				message, 19
+			).addExpectedMessage(
+				ternaryOperatorMessage, 24
+			).addExpectedMessage(
+				message, 25
+			).addExpectedMessage(
+				message, 30
+			).addExpectedMessage(
+				ternaryOperatorMessage, 35
+			).addExpectedMessage(
+				message, 36
+			).addExpectedMessage(
+				message, 43
+			).addExpectedMessage(
+				notRequireThisMessage, 96
+			).addExpectedMessage(
+				message, 96
+			).addExpectedMessage(
+				message, 104
+			));
 	}
 
 	@Test
@@ -509,6 +635,8 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 				"IncorrectInitialRequestPortalInstanceLifecycleListener2." +
 					"testjava"
 			).addExpectedMessage(
+				"Parameter \"bundleContext\" is unused", 22
+			).addExpectedMessage(
 				"The \"activate\" method is missing the \"@Override\" " +
 					"annotation",
 				22
@@ -740,6 +868,16 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	@Test
 	public void testLogParameters() throws Exception {
 		test("LogParameters.testjava");
+	}
+
+	@Test
+	public void testMVCRenderCommandViewTemplate() throws Exception {
+		test(
+			"MVCRenderCommandViewTemplate.testjava",
+			"The MVC render command only maps \"/\" to \"/view.jsp\"; set " +
+				"\"jakarta.portlet.init-param.view-template=/view.jsp\" on " +
+					"the portlet and remove the command",
+			21);
 	}
 
 	@Test
@@ -979,6 +1117,41 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	}
 
 	@Test
+	public void testOSGiCommands() throws Exception {
+		String message =
+			"Class declaring \"osgi.command.function\" or " +
+				"\"osgi.command.scope\" property should implement " +
+					"\"OSGiCommands\"";
+
+		test("OSGiCommandsMissingImplementation.testjava", message, 15);
+		test("OSGiCommandsMissingImplementationConstant.testjava", message, 13);
+
+		String serviceTypeMessage =
+			"Register services with \"osgi.command.function\" or " +
+				"\"osgi.command.scope\" property as \"OSGiCommands.class\"";
+
+		test(
+			SourceProcessorTestParameters.create(
+				"OSGiCommandsRegisterService.testjava"
+			).addExpectedMessage(
+				serviceTypeMessage, 29
+			).addExpectedMessage(
+				serviceTypeMessage, 43
+			));
+
+		test(
+			SourceProcessorTestParameters.create(
+				"osgi/commands/SampleOSGiCommands.testjava"
+			).addExpectedMessage(
+				"Missing a public method for implementing \"list\"", 15
+			).addExpectedMessage(
+				"Name of public method in *OSGiCommands class should be the " +
+					"value of \"osgi.command.function\" property",
+				29
+			));
+	}
+
+	@Test
 	public void testPackageName() throws Exception {
 		test(
 			"PackageName.testjava",
@@ -1007,6 +1180,52 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 				"Use \"if/else\" statement instead of \"switch\"", 35
 			).addExpectedMessage(
 				"Do not use pattern matching for switch", 36
+			));
+	}
+
+	@Test
+	public void testPersistenceCall() throws Exception {
+		String message =
+			"Illegal call to class " +
+				"\"com.liferay.portal.kernel.service.persistence.UserUtil\", " +
+					"see LPS-68923";
+
+		test(
+			"modules/src/testIntegration/java/com/liferay/persistence/call" +
+				"/PersistenceCall.testjava",
+			message, 19);
+		test(
+			SourceProcessorTestParameters.create(
+				"modules/PersistenceCall.testjava"
+			).addExpectedMessage(
+				message, 19
+			).addExpectedMessage(
+				message, 24
+			));
+	}
+
+	@Test
+	public void testPrintWriterWrapper() throws Exception {
+		String message = StringBundler.concat(
+			"Write to the wrapped \"Writer\" or the response writer directly, ",
+			"or use an \"OutputStreamWriter\" with an explicit charset for a ",
+			"stream, instead of a \"PrintWriter\" that only prints");
+
+		test(
+			SourceProcessorTestParameters.create(
+				"PrintWriterWrapper.testjava"
+			).addExpectedMessage(
+				message, 22
+			).addExpectedMessage(
+				message, 26
+			).addExpectedMessage(
+				message, 34
+			).addExpectedMessage(
+				message, 46
+			).addExpectedMessage(
+				message, 50
+			).addExpectedMessage(
+				message, 84
 			));
 	}
 
@@ -1130,6 +1349,26 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 			"Do not use @Reference on method testMethod, use @Reference on " +
 				"field or ServiceTracker/ServiceTrackerList" +
 					"/ServiceTrackerMap instead");
+	}
+
+	@Test
+	public void testRegisterServiceProperties() throws Exception {
+		String message =
+			"Pass \"null\" instead of an empty dictionary as the service " +
+				"properties";
+
+		test(
+			SourceProcessorTestParameters.create(
+				"RegisterServiceProperties.testjava"
+			).addExpectedMessage(
+				message, 23
+			).addExpectedMessage(
+				message, 28
+			).addExpectedMessage(
+				message, 34
+			).addExpectedMessage(
+				message, 71
+			));
 	}
 
 	@Test
@@ -1345,6 +1584,28 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	}
 
 	@Test
+	public void testTestClassGetterSetterCallOrder() throws Exception {
+		test(
+			SourceProcessorTestParameters.create(
+				"TestClassGetterSetterCallOrderTest.testjava"
+			).addExpectedMessage(
+				"Move the call to \"themeDisplay.getPortletDisplay\" at line " +
+					"\"29\" before the setter calls starting at line \"26\"",
+				29
+			).addExpectedMessage(
+				"Move the call to \"mockHttpServletRequest.getAttribute\" at " +
+					"line \"38\" before the setter calls starting at line " +
+						"\"35\"",
+				38
+			).addExpectedMessage(
+				"Move the call to \"mockHttpServletRequest.getAttribute\" at " +
+					"line \"84\" before the setter calls starting at line " +
+						"\"80\"",
+				84
+			));
+	}
+
+	@Test
 	public void testTestClassStaticInitializer() throws Exception {
 		test(
 			SourceProcessorTestParameters.create(
@@ -1437,8 +1698,61 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	}
 
 	@Test
+	public void testToSQLCall() throws Exception {
+		test(
+			"ToSQLCall.testjava",
+			"Use \"toSQL(string -> {}, astNodeListener)\" instead of " +
+				"\"toSQL(astNodeListener)\" when the SQL string is unused, " +
+					"see LPD-113238",
+			19);
+	}
+
+	@Test
 	public void testTruncateLongLines() throws Exception {
 		test("TruncateLongLines.testjava");
+	}
+
+	@Test
+	public void testTypedPropertyKey() throws Exception {
+		test(
+			SourceProcessorTestParameters.create(
+				"TypedPropertyKey.testjava"
+			).addExpectedMessage(
+				"The typed key syntax \"service.ranking:Integer\" is only " +
+					"parsed in component property strings, use the plain key " +
+						"\"service.ranking\" with a typed value",
+				30
+			).addExpectedMessage(
+				"The typed key syntax \"service.ranking:Integer\" is only " +
+					"parsed in component property strings, use the plain key " +
+						"\"service.ranking\" with a typed value",
+				37
+			).addExpectedMessage(
+				"The typed key syntax \"order:Double\" is only parsed in " +
+					"component property strings, use the plain key \"order\" " +
+						"with a typed value",
+				44
+			).addExpectedMessage(
+				"The typed key syntax \"order:Double\" is only parsed in " +
+					"component property strings, use the plain key \"order\" " +
+						"in a filter",
+				46
+			).addExpectedMessage(
+				"The typed key syntax \"order:Double\" is only parsed in " +
+					"component property strings, use the plain key \"order\" " +
+						"in a filter",
+				47
+			).addExpectedMessage(
+				"The typed key syntax \"service.ranking:Integer\" is only " +
+					"parsed in component property strings, use the plain key " +
+						"\"service.ranking\" in a filter",
+				47
+			).addExpectedMessage(
+				"The typed key syntax \"service.ranking:Integer\" is only " +
+					"parsed in component property strings, use the plain key " +
+						"\"service.ranking\" in a filter",
+				50
+			));
 	}
 
 	@Test
@@ -1494,6 +1808,42 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	}
 
 	@Test
+	public void testUnresolvedCredentialReads() throws Exception {
+		test(
+			SourceProcessorTestParameters.create(
+				"unresolvedcredentialreads/UnresolvedCredentialReads.testjava"
+			).addDependentFileName(
+				"unresolvedcredentialreads/portal-impl/src/com/liferay/portal" +
+					"/configuration/SecretResolverConfiguration.testjava"
+			).addExpectedMessage(
+				"Resolve \"password()\" through \"SecretResolver\" or " +
+					"\"SecretResolverUtil\" before using the value, see " +
+						"LPD-107260",
+				27
+			).addExpectedMessage(
+				"Resolve \"password()\" through \"SecretResolver\" or " +
+					"\"SecretResolverUtil\" before using the value, see " +
+						"LPD-107260",
+				49
+			).addExpectedMessage(
+				"Resolve \"password()\" through \"SecretResolver\" or " +
+					"\"SecretResolverUtil\" before using the value, see " +
+						"LPD-107260",
+				65
+			).addExpectedMessage(
+				"Resolve \"password()\" through \"SecretResolver\" or " +
+					"\"SecretResolverUtil\" before using the value, see " +
+						"LPD-107260",
+				69
+			).addExpectedMessage(
+				"Resolve \"password()\" through \"SecretResolver\" or " +
+					"\"SecretResolverUtil\" before using the value, see " +
+						"LPD-107260",
+				90
+			));
+	}
+
+	@Test
 	public void testUnusedImport() throws Exception {
 		test("UnusedImport.testjava");
 	}
@@ -1512,7 +1862,14 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 
 	@Test
 	public void testUnusedParameter() throws Exception {
-		test("UnusedParameter.testjava", "Parameter \"color\" is unused", 17);
+		test("UnusedParameter.testjava", "Parameter \"color\" is unused", 23);
+	}
+
+	@Test
+	public void testUnusedParameterDSLifecycleMethods() throws Exception {
+		test(
+			"UnusedParameterDSLifecycleMethods.testjava",
+			"Parameter \"bundleContext\" is unused", 33);
 	}
 
 	@Test

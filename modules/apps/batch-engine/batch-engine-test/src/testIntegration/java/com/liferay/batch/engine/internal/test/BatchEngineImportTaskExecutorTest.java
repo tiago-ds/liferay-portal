@@ -6,6 +6,7 @@
 package com.liferay.batch.engine.internal.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
+import com.liferay.batch.engine.BatchEngineContentProcessor;
 import com.liferay.batch.engine.BatchEngineImportTaskExecutor;
 import com.liferay.batch.engine.BatchEngineTaskExecuteStatus;
 import com.liferay.batch.engine.BatchEngineTaskOperation;
@@ -39,6 +40,7 @@ import com.liferay.portal.kernel.search.SearchContext;
 import com.liferay.portal.kernel.spring.orm.LastSessionRecorderHelper;
 import com.liferay.portal.kernel.spring.orm.LastSessionRecorderHelperUtil;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
+import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.rule.DataGuard;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
@@ -390,6 +392,122 @@ public class BatchEngineImportTaskExecutorTest
 				LastSessionRecorderHelperUtil.class,
 				"_lastSessionRecorderHelper",
 				originalLastSessionRecorderHelper);
+		}
+	}
+
+	@Test
+	@TestInfo("LPD-108617")
+	public void testCreateBlogPostingsWithBatchEngineContentProcessor()
+		throws Exception {
+
+		Bundle bundle = FrameworkUtil.getBundle(
+			BatchEngineImportTaskExecutorTest.class);
+
+		BundleContext bundleContext = bundle.getBundleContext();
+
+		List<String> processedHeadlines = new ArrayList<>();
+
+		List<ServiceRegistration<BatchEngineContentProcessor>>
+			serviceRegistrations = Arrays.asList(
+				bundleContext.registerService(
+					BatchEngineContentProcessor.class,
+					(content, fieldNameValueMap) -> StringUtil.randomString(),
+					HashMapDictionaryBuilder.<String, Object>put(
+						"field.name", "articleBody"
+					).put(
+						"model.class.name", BlogsEntry.class.getName()
+					).build()),
+				bundleContext.registerService(
+					BatchEngineContentProcessor.class,
+					(content, fieldNameValueMap) -> {
+						processedHeadlines.add(content);
+
+						return StringBundler.concat(
+							content, StringPool.DASH,
+							fieldNameValueMap.get("articleBody"));
+					},
+					HashMapDictionaryBuilder.<String, Object>put(
+						"field.name", "headline"
+					).put(
+						"model.class.name", BlogPosting.class.getName()
+					).build()));
+
+		String[] articleBodies = new String[ROWS_COUNT];
+		String[] headlines = new String[ROWS_COUNT];
+		String nestedHeadline = StringUtil.randomString();
+
+		StringBundler sb = new StringBundler();
+
+		sb.append(StringPool.OPEN_BRACKET);
+
+		for (int i = 0; i < ROWS_COUNT; i++) {
+			articleBodies[i] = StringUtil.randomString();
+			headlines[i] = StringUtil.randomString();
+
+			_createJSONRow(
+				sb, "articleBody", _toJSONValue(articleBodies[i]),
+				"datePublished",
+				_toJSONValue(
+					dateFormat.format(new Date(_toTime(baseDate, i - 1000)))),
+				"headline", _toJSONValue(headlines[i]),
+				StringUtil.randomString(),
+				"{\"headline\": " + _toJSONValue(nestedHeadline) + "}",
+				"siteId", String.valueOf(TestPropsValues.getGroupId()));
+
+			sb.append(StringPool.COMMA);
+		}
+
+		sb.setIndex(sb.index() - 1);
+
+		sb.append(StringPool.CLOSE_BRACKET);
+
+		ExportImportThreadLocal.setPortletImportInProcess(true);
+
+		try {
+			_importBlogPostings(
+				BatchEngineTaskOperation.CREATE, _toContent("JSON", sb), "JSON",
+				HashMapBuilder.put(
+					"articleBody", "articleBody"
+				).put(
+					"datePublished", "datePublished"
+				).put(
+					"headline", "headline"
+				).put(
+					"siteId", "siteId"
+				).build());
+		}
+		finally {
+			ExportImportThreadLocal.setPortletImportInProcess(false);
+
+			for (ServiceRegistration<BatchEngineContentProcessor>
+					serviceRegistration : serviceRegistrations) {
+
+				serviceRegistration.unregister();
+			}
+		}
+
+		Assert.assertEquals(
+			ROWS_COUNT, _batchEngineImportTask.getProcessedItemsCount());
+		Assert.assertFalse(processedHeadlines.contains(nestedHeadline));
+		Assert.assertEquals(
+			processedHeadlines.toString(), ROWS_COUNT,
+			processedHeadlines.size());
+
+		List<BlogsEntry> blogsEntries = new ArrayList<>(
+			blogsEntryLocalService.getGroupEntries(
+				TestPropsValues.getGroupId(),
+				new QueryDefinition<>(WorkflowConstants.STATUS_ANY)));
+
+		blogsEntries.sort(Comparator.comparingLong(BlogsEntry::getEntryId));
+
+		for (int i = 0; i < ROWS_COUNT; i++) {
+			BlogsEntry blogsEntry = blogsEntries.get(i + initialCount);
+
+			Assert.assertEquals(articleBodies[i], blogsEntry.getContent());
+			Assert.assertEquals(
+				StringBundler.concat(
+					headlines[i], StringPool.DASH, articleBodies[i]),
+				blogsEntry.getTitle());
 		}
 	}
 
@@ -1154,7 +1272,7 @@ public class BatchEngineImportTaskExecutorTest
 	}
 
 	@Test
-	public void testImportTaskInvalidCreateAndUpdateStrategies() {
+	public void testImportTaskInvalidStrategies() {
 		BatchEngineTaskOperation batchEngineTaskOperation =
 			BatchEngineTaskOperation.CREATE;
 		Map<String, Serializable> parameters =
@@ -1184,6 +1302,34 @@ public class BatchEngineImportTaskExecutorTest
 
 			Assert.assertTrue(
 				exceptionMessage.contains("INVALID CREATE STRATEGY"));
+		}
+
+		parameters = HashMapBuilder.<String, Serializable>put(
+			"deleteStrategy", "INVALID DELETE STRATEGY"
+		).build();
+
+		try {
+			_batchEngineImportTask =
+				_batchEngineImportTaskLocalService.addBatchEngineImportTask(
+					null, TestPropsValues.getCompanyId(), user.getUserId(),
+					_BATCH_SIZE, null, BlogPosting.class.getName(), null, "CSV",
+					BatchEngineTaskExecuteStatus.INITIAL.name(),
+					Collections.emptyMap(),
+					BatchEngineImportTaskConstants.
+						IMPORT_STRATEGY_ON_ERROR_FAIL,
+					batchEngineTaskOperation.name(), parameters, null);
+
+			Assert.fail();
+		}
+		catch (Exception exception) {
+			Assert.assertEquals(
+				exception.getClass(),
+				BatchEngineImportTaskParametersException.class);
+
+			String exceptionMessage = exception.getMessage();
+
+			Assert.assertTrue(
+				exceptionMessage.contains("INVALID DELETE STRATEGY"));
 		}
 
 		parameters = HashMapBuilder.<String, Serializable>put(
@@ -1320,11 +1466,12 @@ public class BatchEngineImportTaskExecutorTest
 		List<LogEntry> logEntries = _importBlogPostings(_getCallbackURL(host));
 
 		Assert.assertEquals(count, testApplication.getCount());
-		Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 
 		LogEntry logEntry = logEntries.get(0);
 
 		Assert.assertEquals(LoggerTestUtil.ERROR, logEntry.getPriority());
+
+		Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 	}
 
 	private void _assertAllowedCallbackURL(
@@ -1438,21 +1585,19 @@ public class BatchEngineImportTaskExecutorTest
 				getBatchEngineImportTaskErrors(
 					_batchEngineImportTask.getBatchEngineImportTaskId());
 
-		Assert.assertEquals(
-			batchEngineImportTaskErrors.toString(), 1,
-			batchEngineImportTaskErrors.size());
-
 		BatchEngineImportTaskError batchEngineImportTaskError =
 			batchEngineImportTaskErrors.get(0);
 
 		Assert.assertEquals(
 			invalidItemRowNumber, batchEngineImportTaskError.getItemIndex());
 
+		Assert.assertEquals(
+			batchEngineImportTaskErrors.toString(), 1,
+			batchEngineImportTaskErrors.size());
+
 		Assert.assertEquals(initialCount, getBlogEntriesCount());
 
 		List<LogEntry> logEntries = logCapture.getLogEntries();
-
-		Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 
 		LogEntry logEntry = logEntries.get(0);
 
@@ -1462,6 +1607,8 @@ public class BatchEngineImportTaskExecutorTest
 
 		Assert.assertTrue(
 			message.startsWith("Unable to update batch engine import task"));
+
+		Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 	}
 
 	private void _assertSkippedCallbackURL(
@@ -1475,7 +1622,6 @@ public class BatchEngineImportTaskExecutorTest
 		List<LogEntry> logEntries = _importBlogPostings(callbackURL);
 
 		Assert.assertEquals(count, testApplication.getCount());
-		Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 
 		LogEntry logEntry = logEntries.get(0);
 
@@ -1483,6 +1629,8 @@ public class BatchEngineImportTaskExecutorTest
 		Assert.assertEquals(
 			"Skipping callback to disallowed URL " + callbackURL,
 			logEntry.getMessage());
+
+		Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 	}
 
 	private void _assertUpdatedBlogPostings() throws Exception {

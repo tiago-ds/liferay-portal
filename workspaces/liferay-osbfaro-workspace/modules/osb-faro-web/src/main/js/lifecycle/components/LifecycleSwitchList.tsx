@@ -13,13 +13,13 @@ import {formatDateToTimeZone, SHORT_DATE_TIME_FORMAT} from 'shared/util/date';
 import {getStageCountLabel} from 'lifecycle/utils/lifecycleLabels';
 import {ILifecycle, ILifecycleDetail} from 'shared/api/lifecycle';
 import {PageActions} from 'shared/components/base-page/Header';
-import {Routes, toRoute} from 'shared/util/router';
 import {sub} from 'shared/util/lang';
 import {useDebounce} from 'shared/hooks/useDebounce';
 import {useLifecycleActions} from 'lifecycle/hooks/useLifecycleActions';
-import {useParams} from 'react-router-dom';
 import {useRequest} from 'shared/hooks/useRequest';
 import {useTimeZone} from 'shared/hooks/useTimeZone';
+import {usePageConfig} from 'shared/context/pageConfig';
+import {setUriQueryValues} from 'shared/util/url';
 
 const LIFECYCLES_PAGE_SIZE = 20;
 
@@ -28,6 +28,7 @@ const SEARCH_DEBOUNCE_DELAY = 250;
 interface ILifecycleRowActionsProps {
 	lifecycle: ILifecycle;
 	onDefaultChange: () => void;
+	onDelete: (lifecycle: ILifecycle) => void;
 	onShowDetails: () => void;
 	onView?: () => void;
 }
@@ -35,26 +36,35 @@ interface ILifecycleRowActionsProps {
 const LifecycleRowActions: React.FC<ILifecycleRowActionsProps> = ({
 	lifecycle,
 	onDefaultChange,
+	onDelete,
 	onShowDetails,
 	onView,
 }) => {
-	const actions = useLifecycleActions({
-		lifecycle,
-		onDefaultChange,
-		onShowDetails,
-		onView,
-	});
+	const {actions, deleteLifecycleModal, manageNotificationsModal} =
+		useLifecycleActions({
+			lifecycle,
+			onDefaultChange,
+			onDelete,
+			onShowDetails,
+			onView,
+		});
 
 	return (
-		<PageActions
-			actions={actions}
-			actionsDisplayLimit={0}
-			triggerAriaLabel={
-				sub(Liferay.Language.get('actions-for-x'), [
-					lifecycle.name || lifecycle.id,
-				]) as string
-			}
-		/>
+		<>
+			<PageActions
+				actions={actions}
+				actionsDisplayLimit={0}
+				triggerAriaLabel={
+					sub(Liferay.Language.get('actions-for-x'), [
+						lifecycle.name || lifecycle.id,
+					]) as string
+				}
+			/>
+
+			{deleteLifecycleModal}
+
+			{manageNotificationsModal}
+		</>
 	);
 };
 
@@ -80,25 +90,27 @@ const getMeta = (
 interface ILifecycleSwitchListProps {
 	defaultChangeCount: number;
 	onDefaultChange: (lifecycleId: string) => void;
+	onDefaultDelete?: () => void;
 	onNavigate: () => void;
 	onShowDetails: (lifecycleId: string) => void;
+	openLifecycleERC?: string;
 }
 
 const LifecycleSwitchList: React.FC<ILifecycleSwitchListProps> = ({
 	defaultChangeCount,
 	onDefaultChange,
+	onDefaultDelete,
 	onNavigate,
 	onShowDetails,
+	openLifecycleERC,
 }) => {
-	const {channelId, groupId, lifecycleId} = useParams();
+	const {channelId, groupId, lifecycleURL} = usePageConfig();
 
 	const {timeZoneId} = useTimeZone();
 
 	const [query, setQuery] = useState('');
 
 	const [pageState, setPageState] = useState({page: 1, search: ''});
-
-	const [refreshCount, setRefreshCount] = useState(0);
 
 	const search = useDebounce(query, SEARCH_DEBOUNCE_DELAY);
 
@@ -110,18 +122,28 @@ const LifecycleSwitchList: React.FC<ILifecycleSwitchListProps> = ({
 		groupId: groupId!,
 		page,
 		pageSize: LIFECYCLES_PAGE_SIZE,
-		refreshCount,
 		search,
 	};
 
-	const {data, error, loading} = useRequest({
+	const {data, error, loading, refetch} = useRequest({
 		dataSourceFn: API.lifecycle.fetchLifecyclesPage,
 		variables,
 	});
 
-	const refresh = () => setRefreshCount((count) => count + 1);
-
 	const lifecycles = data?.items ?? [];
+
+	const reloadAfterDelete = ({defaultAccountLifecycle}: ILifecycle) => {
+		if (lifecycles.length === 1 && page > 1) {
+			setPageState({page: page - 1, search});
+		}
+		else {
+			refetch();
+		}
+
+		if (defaultAccountLifecycle) {
+			onDefaultDelete?.();
+		}
+	};
 
 	const totalCount = data?.totalCount ?? 0;
 
@@ -131,14 +153,14 @@ const LifecycleSwitchList: React.FC<ILifecycleSwitchListProps> = ({
 		}
 
 		if (error) {
-			return <ErrorDisplay onReload={refresh} spacer />;
+			return <ErrorDisplay onReload={refetch} spacer />;
 		}
 
 		if (!lifecycles.length) {
 			return (
 				<NoResultsDisplay
 					spacer
-					title={Liferay.Language.get('no-results-found')}
+					title={Liferay.Language.get('no-results-were-found')}
 				/>
 			);
 		}
@@ -148,12 +170,11 @@ const LifecycleSwitchList: React.FC<ILifecycleSwitchListProps> = ({
 				{lifecycles.map((lifecycle) => {
 					const meta = getMeta(lifecycle, timeZoneId);
 
+					const open =
+						lifecycle.externalReferenceCode === openLifecycleERC;
+
 					return (
-						<ClayList.Item
-							active={lifecycle.id === lifecycleId}
-							flex
-							key={lifecycle.id}
-						>
+						<ClayList.Item active={open} flex key={lifecycle.id}>
 							<ClayList.ItemField>
 								{lifecycle.defaultAccountLifecycle ? (
 									<LifecycleSticker pinned />
@@ -167,16 +188,14 @@ const LifecycleSwitchList: React.FC<ILifecycleSwitchListProps> = ({
 
 							<ClayList.ItemField expand>
 								<ClayList.ItemTitle
-									aria-current={
-										lifecycle.id === lifecycleId
-											? 'page'
-											: undefined
-									}
-									href={toRoute(Routes.LIFECYCLE_DASHBOARD, {
-										channelId,
-										groupId,
-										lifecycleId: lifecycle.id,
-									})}
+									aria-current={open ? 'page' : undefined}
+									href={setUriQueryValues(
+										{
+											lifecycleId:
+												lifecycle.externalReferenceCode,
+										},
+										lifecycleURL
+									)}
 									onClick={onNavigate}
 								>
 									{lifecycle.name || lifecycle.id}
@@ -194,7 +213,7 @@ const LifecycleSwitchList: React.FC<ILifecycleSwitchListProps> = ({
 									</ClayList.ItemText>
 								)}
 
-								{!!lifecycle.stages?.length && (
+								{!!lifecycle.accountLifecycleStages?.length && (
 									<div className="mt-2">
 										<ClayLabel
 											displayType="info"
@@ -203,7 +222,9 @@ const LifecycleSwitchList: React.FC<ILifecycleSwitchListProps> = ({
 										>
 											<strong>
 												{getStageCountLabel(
-													lifecycle.stages.length
+													lifecycle
+														.accountLifecycleStages
+														.length
 												)}
 											</strong>
 										</ClayLabel>
@@ -217,14 +238,11 @@ const LifecycleSwitchList: React.FC<ILifecycleSwitchListProps> = ({
 									onDefaultChange={() =>
 										onDefaultChange(lifecycle.id)
 									}
+									onDelete={reloadAfterDelete}
 									onShowDetails={() =>
 										onShowDetails(lifecycle.id)
 									}
-									onView={
-										lifecycle.id === lifecycleId
-											? undefined
-											: onNavigate
-									}
+									onView={open ? undefined : onNavigate}
 								/>
 							</ClayList.ItemField>
 						</ClayList.Item>

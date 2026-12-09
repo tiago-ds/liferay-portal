@@ -25,6 +25,7 @@ import com.liferay.document.library.kernel.model.DLFolderConstants;
 import com.liferay.document.library.kernel.model.DLVersionNumberIncrease;
 import com.liferay.document.library.kernel.service.DLAppLocalService;
 import com.liferay.document.library.kernel.service.DLFolderLocalService;
+import com.liferay.document.library.kernel.service.DLTrashLocalService;
 import com.liferay.notification.constants.NotificationRecipientSettingConstants;
 import com.liferay.notification.model.NotificationQueueEntry;
 import com.liferay.notification.service.NotificationQueueEntryLocalService;
@@ -319,10 +320,6 @@ public class DSRequestManagerTest {
 				dsRecipient.getEmailAddress(),
 				MapUtil.getString(values, "emailAddress")));
 
-		Assert.assertEquals(
-			dsRequestRecipientValuesList.toString(), 1,
-			dsRequestRecipientValuesList.size());
-
 		Map<String, Serializable> dsRequestRecipientValues =
 			dsRequestRecipientValuesList.get(0);
 
@@ -339,6 +336,10 @@ public class DSRequestManagerTest {
 			dsRequestRecipientValues.get("requestRecipientStatusDate"));
 		Assert.assertEquals(
 			2, MapUtil.getInteger(dsRequestRecipientValues, "signingOrder"));
+
+		Assert.assertEquals(
+			dsRequestRecipientValuesList.toString(), 1,
+			dsRequestRecipientValuesList.size());
 
 		_testAddDSRequestWithCompletedExpiredDSEnvelope();
 		_testAddDSRequestWithDeletedDSRequestRecipientUser();
@@ -362,6 +363,37 @@ public class DSRequestManagerTest {
 	}
 
 	@Test
+	public void testGetFileEntryDSRequests() throws Exception {
+		DSEnvelope dsEnvelope = _createDSEnvelope();
+
+		dsEnvelope.setStatus(DSRequestConstants.STATUS_VOIDED);
+
+		long fileEntryId = RandomTestUtil.randomInt();
+
+		_addDSRequestWithoutValidation(
+			dsEnvelope, TestPropsValues.getUserId(), fileEntryId);
+		_addDSRequestWithoutValidation(
+			_createDSEnvelope(), TestPropsValues.getUserId(), fileEntryId);
+		_addDSRequestWithoutValidation(
+			_createDSEnvelope(), TestPropsValues.getUserId(), fileEntryId + 1);
+
+		List<DSRequest> dsRequests = _dsRequestManager.getFileEntryDSRequests(
+			TestPropsValues.getCompanyId(), fileEntryId);
+
+		DSRequest dsRequest1 = dsRequests.get(0);
+
+		Assert.assertEquals(
+			DSRequestConstants.STATUS_SENT, dsRequest1.getStatus());
+
+		DSRequest dsRequest2 = dsRequests.get(1);
+
+		Assert.assertEquals(
+			DSRequestConstants.STATUS_VOIDED, dsRequest2.getStatus());
+
+		Assert.assertEquals(dsRequests.toString(), 2, dsRequests.size());
+	}
+
+	@Test
 	public void testGetLatestFileEntryDSRequests() throws Exception {
 		long fileEntryId1 = RandomTestUtil.randomInt();
 		long fileEntryId2 = RandomTestUtil.randomInt();
@@ -377,8 +409,6 @@ public class DSRequestManagerTest {
 				TestPropsValues.getCompanyId(),
 				new long[] {fileEntryId1, fileEntryId2});
 
-		Assert.assertEquals(dsRequests.toString(), 2, dsRequests.size());
-
 		DSRequest dsRequest3 = dsRequests.get(fileEntryId1);
 
 		Assert.assertEquals(
@@ -388,6 +418,8 @@ public class DSRequestManagerTest {
 
 		Assert.assertEquals(
 			dsRequest2.getDSRequestId(), dsRequest4.getDSRequestId());
+
+		Assert.assertEquals(dsRequests.toString(), 2, dsRequests.size());
 
 		dsRequests = _dsRequestManager.getLatestFileEntryDSRequests(
 			TestPropsValues.getCompanyId(),
@@ -465,10 +497,6 @@ public class DSRequestManagerTest {
 		List<NotificationQueueEntry> notificationQueueEntries =
 			_getNotificationQueueEntries(dsRequest);
 
-		Assert.assertEquals(
-			notificationQueueEntries.toString(), 1,
-			notificationQueueEntries.size());
-
 		NotificationQueueEntry notificationQueueEntry =
 			notificationQueueEntries.get(0);
 
@@ -492,6 +520,10 @@ public class DSRequestManagerTest {
 			user.getEmailAddress(),
 			notificationRecipientSettingsMap.get(
 				NotificationRecipientSettingConstants.NAME_TO));
+
+		Assert.assertEquals(
+			notificationQueueEntries.toString(), 1,
+			notificationQueueEntries.size());
 
 		_testSendDSRequestNotificationsWithVoidedDSRequest();
 		_testSendDSRequestNotificationsWithoutNotificationTemplate();
@@ -543,9 +575,11 @@ public class DSRequestManagerTest {
 			localDateTime);
 
 		_testUpdateDSRequestWithCompletedDSEnvelope();
+		_testUpdateDSRequestWithDeletedFileEntry();
 		_testUpdateDSRequestWithDifferentDSRecipientStatuses();
 		_testUpdateDSRequestWithDSRequestDocumentObjectEntry();
 		_testUpdateDSRequestWithInvalidSignedDocument();
+		_testUpdateDSRequestWithSentDSRecipient();
 		_testUpdateDSRequestWithWorkflowFolder();
 	}
 
@@ -820,14 +854,6 @@ public class DSRequestManagerTest {
 
 		dsEnvelope1.setStatus(DSRequestConstants.STATUS_COMPLETED);
 
-		DSEnvelopeManager dsEnvelopeManager =
-			(DSEnvelopeManager)ReflectionTestUtil.getAndSetFieldValue(
-				_dsRequestManager, "_dsEnvelopeManager",
-				ProxyUtil.newProxyInstance(
-					DSEnvelopeManager.class.getClassLoader(),
-					new Class<?>[] {DSEnvelopeManager.class},
-					(proxy, method, arguments) -> dsEnvelope1));
-
 		DSDocumentManager dsDocumentManager =
 			(DSDocumentManager)ReflectionTestUtil.getAndSetFieldValue(
 				_dsRequestManager, "_dsDocumentManager",
@@ -836,6 +862,14 @@ public class DSRequestManagerTest {
 					new Class<?>[] {DSDocumentManager.class},
 					(proxy, method, arguments) -> FileUtil.getBytes(
 						getClass(), "dependencies/SignedDocument.pdf")));
+
+		DSEnvelopeManager dsEnvelopeManager =
+			(DSEnvelopeManager)ReflectionTestUtil.getAndSetFieldValue(
+				_dsRequestManager, "_dsEnvelopeManager",
+				ProxyUtil.newProxyInstance(
+					DSEnvelopeManager.class.getClassLoader(),
+					new Class<?>[] {DSEnvelopeManager.class},
+					(proxy, method, arguments) -> dsEnvelope1));
 
 		try {
 			DSEnvelope dsEnvelope2 = _createDSEnvelope(
@@ -884,22 +918,19 @@ public class DSRequestManagerTest {
 			_getValuesList(filterString, _dsRequestRecipientObjectDefinition);
 
 		Assert.assertEquals(
-			dsRequestRecipientValuesList.toString(), 1,
-			dsRequestRecipientValuesList.size());
-		Assert.assertEquals(
 			user.getUserId(),
 			MapUtil.getLong(
 				dsRequestRecipientValuesList.get(0),
 				"r_userToDSRequestRecipients_userId"));
 
+		Assert.assertEquals(
+			dsRequestRecipientValuesList.toString(), 1,
+			dsRequestRecipientValuesList.size());
+
 		_userLocalService.deleteUser(user);
 
 		dsRequestRecipientValuesList = _getValuesList(
 			filterString, _dsRequestRecipientObjectDefinition);
-
-		Assert.assertEquals(
-			dsRequestRecipientValuesList.toString(), 1,
-			dsRequestRecipientValuesList.size());
 
 		Map<String, Serializable> dsRequestRecipientValues =
 			dsRequestRecipientValuesList.get(0);
@@ -912,6 +943,10 @@ public class DSRequestManagerTest {
 			MapUtil.getLong(
 				dsRequestRecipientValues,
 				"r_userToDSRequestRecipients_userId"));
+
+		Assert.assertEquals(
+			dsRequestRecipientValuesList.toString(), 1,
+			dsRequestRecipientValuesList.size());
 	}
 
 	private void _testAddDSRequestWithDigitalSignatureDisabled()
@@ -1651,18 +1686,6 @@ public class DSRequestManagerTest {
 
 		List<String> methodNames = new ArrayList<>();
 
-		DSEnvelopeManager dsEnvelopeManager =
-			(DSEnvelopeManager)ReflectionTestUtil.getAndSetFieldValue(
-				_dsRequestManager, "_dsEnvelopeManager",
-				ProxyUtil.newProxyInstance(
-					DSEnvelopeManager.class.getClassLoader(),
-					new Class<?>[] {DSEnvelopeManager.class},
-					(proxy, method, arguments) -> {
-						methodNames.add(method.getName());
-
-						return dsEnvelope;
-					}));
-
 		byte[] bytes = FileUtil.getBytes(
 			getClass(), "dependencies/SignedDocument.pdf");
 
@@ -1676,6 +1699,18 @@ public class DSRequestManagerTest {
 						methodNames.add(method.getName());
 
 						return bytes;
+					}));
+
+		DSEnvelopeManager dsEnvelopeManager =
+			(DSEnvelopeManager)ReflectionTestUtil.getAndSetFieldValue(
+				_dsRequestManager, "_dsEnvelopeManager",
+				ProxyUtil.newProxyInstance(
+					DSEnvelopeManager.class.getClassLoader(),
+					new Class<?>[] {DSEnvelopeManager.class},
+					(proxy, method, arguments) -> {
+						methodNames.add(method.getName());
+
+						return dsEnvelope;
 					}));
 
 		PermissionChecker originalPermissionChecker =
@@ -1759,6 +1794,89 @@ public class DSRequestManagerTest {
 				_dsRequestObjectDefinition.getObjectDefinitionId(),
 				", objectEntryId=", dsRequestDocumentId, "}"),
 			() -> _dsRequestManager.updateDSRequest(dsRequestDocumentId));
+	}
+
+	private void _testUpdateDSRequestWithDeletedFileEntry() throws Exception {
+		DSEnvelope dsEnvelope = _createDSEnvelope();
+		FileEntry fileEntry1 = _addFileEntry(
+			RandomTestUtil.randomString() + ".pdf");
+		FileEntry fileEntry2 = _addFileEntry(
+			RandomTestUtil.randomString() + ".pdf");
+		FileEntry fileEntry3 = _addFileEntry(
+			RandomTestUtil.randomString() + ".pdf");
+
+		DSRequest dsRequest = _addDSRequestWithoutValidation(
+			dsEnvelope, TestPropsValues.getUserId(),
+			fileEntry1.getFileEntryId(), fileEntry2.getFileEntryId(),
+			fileEntry3.getFileEntryId());
+
+		_dlAppLocalService.deleteFileEntry(fileEntry1.getFileEntryId());
+
+		_dlTrashLocalService.moveFileEntryToTrash(
+			TestPropsValues.getUserId(), fileEntry2.getRepositoryId(),
+			fileEntry2.getFileEntryId());
+
+		dsEnvelope.setStatus(DSRequestConstants.STATUS_COMPLETED);
+
+		DSDocumentManager dsDocumentManager =
+			(DSDocumentManager)ReflectionTestUtil.getAndSetFieldValue(
+				_dsRequestManager, "_dsDocumentManager",
+				ProxyUtil.newProxyInstance(
+					DSDocumentManager.class.getClassLoader(),
+					new Class<?>[] {DSDocumentManager.class},
+					(proxy, method, arguments) -> FileUtil.getBytes(
+						getClass(), "dependencies/SignedDocument.pdf")));
+
+		DSEnvelopeManager dsEnvelopeManager =
+			(DSEnvelopeManager)ReflectionTestUtil.getAndSetFieldValue(
+				_dsRequestManager, "_dsEnvelopeManager",
+				ProxyUtil.newProxyInstance(
+					DSEnvelopeManager.class.getClassLoader(),
+					new Class<?>[] {DSEnvelopeManager.class},
+					(proxy, method, arguments) -> dsEnvelope));
+
+		try (LogCapture logCapture = LoggerTestUtil.configureLog4JLogger(
+				"com.liferay.digital.signature.internal.manager." +
+					"DSRequestManagerImpl",
+				LoggerTestUtil.WARN)) {
+
+			_dsRequestManager.updateDSRequest(dsRequest.getDSRequestId());
+
+			Assert.assertEquals(
+				TransformUtil.transform(
+					Arrays.asList(fileEntry1, fileEntry2),
+					fileEntry -> StringBundler.concat(
+						"Unable to update file entry ",
+						fileEntry.getFileEntryId(),
+						" of digital signature envelope ",
+						dsEnvelope.getDSEnvelopeId(),
+						" because the file entry does not exist or is in the ",
+						"trash")),
+				TransformUtil.transform(
+					logCapture.getLogEntries(), LogEntry::getMessage));
+		}
+		finally {
+			ReflectionTestUtil.setFieldValue(
+				_dsRequestManager, "_dsDocumentManager", dsDocumentManager);
+			ReflectionTestUtil.setFieldValue(
+				_dsRequestManager, "_dsEnvelopeManager", dsEnvelopeManager);
+		}
+
+		dsRequest = _dsRequestManager.fetchDSRequest(
+			TestPropsValues.getCompanyId(), dsRequest.getDSRequestId());
+
+		Assert.assertEquals(
+			DSRequestConstants.STATUS_COMPLETED, dsRequest.getStatus());
+
+		fileEntry2 = _dlAppLocalService.getFileEntry(
+			fileEntry2.getFileEntryId());
+
+		Assert.assertEquals("1.0", fileEntry2.getVersion());
+
+		fileEntry3 = _dlAppLocalService.getFileEntry(
+			fileEntry3.getFileEntryId());
+
+		Assert.assertEquals("2.0", fileEntry3.getVersion());
 	}
 
 	private void _testUpdateDSRequestWithDifferentDSRecipientStatuses()
@@ -1866,14 +1984,6 @@ public class DSRequestManagerTest {
 
 		dsEnvelope.setStatus(DSRequestConstants.STATUS_COMPLETED);
 
-		DSEnvelopeManager dsEnvelopeManager =
-			(DSEnvelopeManager)ReflectionTestUtil.getAndSetFieldValue(
-				_dsRequestManager, "_dsEnvelopeManager",
-				ProxyUtil.newProxyInstance(
-					DSEnvelopeManager.class.getClassLoader(),
-					new Class<?>[] {DSEnvelopeManager.class},
-					(proxy, method, arguments) -> dsEnvelope));
-
 		String dsDocumentId = String.valueOf(fileEntry2.getFileEntryId());
 
 		DSDocumentManager dsDocumentManager =
@@ -1894,6 +2004,14 @@ public class DSRequestManagerTest {
 						return FileUtil.getBytes(
 							getClass(), "dependencies/SignedDocument.pdf");
 					}));
+
+		DSEnvelopeManager dsEnvelopeManager =
+			(DSEnvelopeManager)ReflectionTestUtil.getAndSetFieldValue(
+				_dsRequestManager, "_dsEnvelopeManager",
+				ProxyUtil.newProxyInstance(
+					DSEnvelopeManager.class.getClassLoader(),
+					new Class<?>[] {DSEnvelopeManager.class},
+					(proxy, method, arguments) -> dsEnvelope));
 
 		try (LogCapture logCapture = LoggerTestUtil.configureLog4JLogger(
 				"com.liferay.digital.signature.internal.manager." +
@@ -2004,6 +2122,61 @@ public class DSRequestManagerTest {
 		Assert.assertEquals("2.0", fileEntry2.getVersion());
 	}
 
+	private void _testUpdateDSRequestWithSentDSRecipient() throws Exception {
+		DSRecipient dsRecipient1 = _createDSRecipient(UserTestUtil.addUser());
+
+		dsRecipient1.setStatus(DSRequestConstants.STATUS_SENT);
+
+		User user = UserTestUtil.addUser();
+
+		DSRecipient dsRecipient2 = _createDSRecipient(user);
+
+		dsRecipient2.setStatus(DSRequestConstants.STATUS_CREATED);
+
+		DSEnvelope dsEnvelope = _createDSEnvelope(dsRecipient1, dsRecipient2);
+
+		DSRequest dsRequest = _addDSRequestWithoutValidation(
+			dsEnvelope, TestPropsValues.getUserId(),
+			RandomTestUtil.randomInt());
+
+		dsRecipient1.setStatus(DSRequestConstants.STATUS_COMPLETED);
+		dsRecipient2.setStatus(DSRequestConstants.STATUS_SENT);
+
+		DSEnvelopeManager dsEnvelopeManager =
+			(DSEnvelopeManager)ReflectionTestUtil.getAndSetFieldValue(
+				_dsRequestManager, "_dsEnvelopeManager",
+				ProxyUtil.newProxyInstance(
+					DSEnvelopeManager.class.getClassLoader(),
+					new Class<?>[] {DSEnvelopeManager.class},
+					(proxy, method, arguments) -> dsEnvelope));
+
+		try {
+			_dsRequestManager.updateDSRequest(dsRequest.getDSRequestId());
+			_dsRequestManager.updateDSRequest(dsRequest.getDSRequestId());
+		}
+		finally {
+			ReflectionTestUtil.setFieldValue(
+				_dsRequestManager, "_dsEnvelopeManager", dsEnvelopeManager);
+		}
+
+		List<NotificationQueueEntry> notificationQueueEntries =
+			_getNotificationQueueEntries(dsRequest);
+
+		Map<String, Object> notificationRecipientSettingsMap =
+			NotificationRecipientSettingUtil.
+				getNotificationRecipientSettingsMap(
+					notificationQueueEntries.get(0));
+
+		Assert.assertEquals(
+			user.getEmailAddress(),
+			notificationRecipientSettingsMap.get(
+				NotificationRecipientSettingConstants.NAME_TO));
+
+		Assert.assertEquals(
+			notificationQueueEntries.toString(), 1,
+			notificationQueueEntries.size());
+	}
+
 	private void _testUpdateDSRequestWithWorkflowFolder() throws Exception {
 		ServiceContext serviceContext =
 			ServiceContextTestUtil.getServiceContext(
@@ -2023,9 +2196,9 @@ public class DSRequestManagerTest {
 			null, null, serviceContext);
 
 		_dlFolderLocalService.updateFolder(
-			folder.getFolderId(), folder.getName(), folder.getDescription(), 0,
-			ListUtil.fromArray(0L), DLFolderConstants.RESTRICTION_TYPE_WORKFLOW,
-			serviceContext);
+			folder.getFolderId(), folder.getParentFolderId(), folder.getName(),
+			folder.getDescription(), 0, ListUtil.fromArray(0L),
+			DLFolderConstants.RESTRICTION_TYPE_WORKFLOW, serviceContext);
 
 		_workflowDefinitionLinkLocalService.addWorkflowDefinitionLink(
 			null, TestPropsValues.getUserId(), TestPropsValues.getCompanyId(),
@@ -2047,14 +2220,6 @@ public class DSRequestManagerTest {
 
 		dsEnvelope.setStatus(DSRequestConstants.STATUS_COMPLETED);
 
-		DSEnvelopeManager dsEnvelopeManager =
-			(DSEnvelopeManager)ReflectionTestUtil.getAndSetFieldValue(
-				_dsRequestManager, "_dsEnvelopeManager",
-				ProxyUtil.newProxyInstance(
-					DSEnvelopeManager.class.getClassLoader(),
-					new Class<?>[] {DSEnvelopeManager.class},
-					(proxy, method, arguments) -> dsEnvelope));
-
 		DSDocumentManager dsDocumentManager =
 			(DSDocumentManager)ReflectionTestUtil.getAndSetFieldValue(
 				_dsRequestManager, "_dsDocumentManager",
@@ -2063,6 +2228,14 @@ public class DSRequestManagerTest {
 					new Class<?>[] {DSDocumentManager.class},
 					(proxy, method, arguments) -> FileUtil.getBytes(
 						getClass(), "dependencies/SignedDocument.pdf")));
+
+		DSEnvelopeManager dsEnvelopeManager =
+			(DSEnvelopeManager)ReflectionTestUtil.getAndSetFieldValue(
+				_dsRequestManager, "_dsEnvelopeManager",
+				ProxyUtil.newProxyInstance(
+					DSEnvelopeManager.class.getClassLoader(),
+					new Class<?>[] {DSEnvelopeManager.class},
+					(proxy, method, arguments) -> dsEnvelope));
 
 		try {
 			_dsRequestManager.updateDSRequest(dsRequest.getDSRequestId());
@@ -2107,6 +2280,9 @@ public class DSRequestManagerTest {
 
 	@Inject
 	private DLFolderLocalService _dlFolderLocalService;
+
+	@Inject
+	private DLTrashLocalService _dlTrashLocalService;
 
 	private ObjectDefinition _dsRequestDocumentObjectDefinition;
 

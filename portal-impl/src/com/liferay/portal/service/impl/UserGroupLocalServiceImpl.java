@@ -64,7 +64,6 @@ import com.liferay.portal.kernel.util.MapUtil;
 import com.liferay.portal.kernel.util.OrderByComparator;
 import com.liferay.portal.kernel.util.PropsValues;
 import com.liferay.portal.kernel.util.SetUtil;
-import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.service.base.UserGroupLocalServiceBaseImpl;
@@ -238,7 +237,7 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 			return false;
 		}
 
-		_reindexUsers(new long[] {userGroupId});
+		reindexUsers(new long[] {userGroupId});
 
 		return true;
 	}
@@ -270,7 +269,7 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 			return false;
 		}
 
-		_reindexUsers(userGroupIds);
+		reindexUsers(userGroupIds);
 
 		return true;
 	}
@@ -439,7 +438,7 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 
 		super.clearTeamUserGroups(teamId);
 
-		_reindexUsers(userGroupIds);
+		reindexUsers(userGroupIds);
 	}
 
 	/**
@@ -527,7 +526,7 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 	public void deleteTeamUserGroup(long teamId, long userGroupId) {
 		super.deleteTeamUserGroup(teamId, userGroupId);
 
-		_reindexUsers(new long[] {userGroupId});
+		reindexUsers(new long[] {userGroupId});
 	}
 
 	/**
@@ -564,7 +563,7 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 	public void deleteTeamUserGroups(long teamId, long[] userGroupIds) {
 		super.deleteTeamUserGroups(teamId, userGroupIds);
 
-		_reindexUsers(userGroupIds);
+		reindexUsers(userGroupIds);
 	}
 
 	/**
@@ -819,32 +818,6 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 		return userGroupPersistence.findByCompanyId(companyId);
 	}
 
-	@Override
-	public List<UserGroup> getUserGroups(
-		long companyId, String name, int start, int end) {
-
-		if (Validator.isNull(name)) {
-			return userGroupPersistence.findByCompanyId(companyId, start, end);
-		}
-
-		return userGroupPersistence.findByC_LikeN(companyId, name, start, end);
-	}
-
-	@Override
-	public List<UserGroup> getUserGroups(
-		long companyId, String name, int start, int end,
-		OrderByComparator<UserGroup> orderByComparator) {
-
-		if (Validator.isNull(name)) {
-			return userGroupPersistence.findByCompanyId(
-				companyId, start, end, orderByComparator);
-		}
-
-		return userGroupPersistence.findByC_LikeN(
-			companyId, StringUtil.quote(name, StringPool.PERCENT), start, end,
-			orderByComparator);
-	}
-
 	/**
 	 * Returns all the user groups with the primary keys.
 	 *
@@ -862,16 +835,6 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 		}
 
 		return userGroups;
-	}
-
-	@Override
-	public int getUserGroupsCount(long companyId, String name) {
-		if (Validator.isNull(name)) {
-			return userGroupPersistence.countByCompanyId(companyId);
-		}
-
-		return userGroupPersistence.countByC_LikeN(
-			companyId, StringUtil.quote(name, StringPool.PERCENT));
 	}
 
 	/**
@@ -1281,7 +1244,7 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 
 		super.setTeamUserGroups(teamId, userGroupIds);
 
-		_reindexUsers(
+		reindexUsers(
 			ArrayUtil.toLongArray(
 				SetUtil.symmetricDifference(userGroupIds, oldUserGroupIds)));
 	}
@@ -1358,12 +1321,7 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 	public void unsetTeamUserGroups(long teamId, long[] userGroupIds) {
 		teamPersistence.removeUserGroups(teamId, userGroupIds);
 
-		try {
-			reindexUsers(userGroupIds);
-		}
-		catch (PortalException portalException) {
-			throw new SystemException(portalException);
-		}
+		reindexUsers(userGroupIds);
 	}
 
 	@Indexable(type = IndexableType.REINDEX)
@@ -1666,9 +1624,7 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 		reindex(user.getCompanyId(), new long[] {userId});
 	}
 
-	protected void reindex(long companyId, long[] userIds)
-		throws PortalException {
-
+	protected void reindex(long companyId, long[] userIds) {
 		ReindexerBridge reindexerBridge = _reindexerBridgeSnapshot.get();
 
 		reindexerBridge.reindex(companyId, User.class.getName(), userIds);
@@ -1683,9 +1639,7 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 		indexer.reindex(userGroup);
 	}
 
-	protected void reindexUsers(List<UserGroup> userGroups)
-		throws PortalException {
-
+	protected void reindexUsers(List<UserGroup> userGroups) {
 		Map<Long, List<UserGroup>> map = new HashMap<>();
 
 		for (UserGroup userGroup : userGroups) {
@@ -1724,12 +1678,12 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 		reindexUsers(getUserGroup(userGroupId));
 	}
 
-	protected void reindexUsers(long[] userGroupIds) throws PortalException {
+	protected void reindexUsers(long[] userGroupIds) {
 		reindexUsers(
 			TransformUtil.transformToList(userGroupIds, this::getUserGroup));
 	}
 
-	protected void reindexUsers(UserGroup userGroup) throws PortalException {
+	protected void reindexUsers(UserGroup userGroup) {
 		long companyId = userGroup.getCompanyId();
 		long userGroupId = userGroup.getUserGroupId();
 
@@ -1775,15 +1729,6 @@ public class UserGroupLocalServiceImpl extends UserGroupLocalServiceBaseImpl {
 				reindexUserGroup(getUserGroup(userGroupId));
 			}
 
-			reindexUsers(userGroupIds);
-		}
-		catch (PortalException portalException) {
-			throw new SystemException(portalException);
-		}
-	}
-
-	private void _reindexUsers(long[] userGroupIds) {
-		try {
 			reindexUsers(userGroupIds);
 		}
 		catch (PortalException portalException) {

@@ -12,7 +12,7 @@ import com.liferay.asset.kernel.service.AssetTagLocalService;
 import com.liferay.asset.link.constants.AssetLinkConstants;
 import com.liferay.asset.link.model.AssetLink;
 import com.liferay.asset.link.service.AssetLinkLocalService;
-import com.liferay.diff.DiffHtml;
+import com.liferay.diff.util.DiffHtmlUtil;
 import com.liferay.document.library.kernel.model.DLFolderConstants;
 import com.liferay.expando.kernel.model.ExpandoBridge;
 import com.liferay.expando.kernel.service.ExpandoRowLocalService;
@@ -65,7 +65,6 @@ import com.liferay.portal.kernel.settings.LocalizedValuesMap;
 import com.liferay.portal.kernel.social.SocialActivityManagerUtil;
 import com.liferay.portal.kernel.systemevent.SystemEvent;
 import com.liferay.portal.kernel.systemevent.SystemEventHierarchyEntryThreadLocal;
-import com.liferay.portal.kernel.util.CalendarFactoryUtil;
 import com.liferay.portal.kernel.util.Constants;
 import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.FileUtil;
@@ -128,9 +127,9 @@ import com.liferay.wiki.service.base.WikiPageLocalServiceBaseImpl;
 import com.liferay.wiki.service.persistence.WikiNodePersistence;
 import com.liferay.wiki.service.persistence.WikiPageResourcePersistence;
 import com.liferay.wiki.social.WikiActivityKeys;
+import com.liferay.wiki.util.WikiPageTitleValidatorUtil;
 import com.liferay.wiki.util.comparator.PageCreateDateComparator;
 import com.liferay.wiki.util.comparator.PageVersionComparator;
-import com.liferay.wiki.validator.WikiPageTitleValidator;
 
 import jakarta.portlet.PortletRequest;
 import jakarta.portlet.PortletURL;
@@ -142,10 +141,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.Serializable;
 
-import java.sql.Timestamp;
-
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -449,16 +445,6 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 		}
 
 		return fileEntries;
-	}
-
-	@Override
-	public void addPageResources(
-			long nodeId, String title, boolean addGroupPermissions,
-			boolean addGuestPermissions)
-		throws PortalException {
-
-		addPageResources(
-			getPage(nodeId, title), addGroupPermissions, addGuestPermissions);
 	}
 
 	@Override
@@ -793,13 +779,6 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 
 		_portletFileRepository.deletePortletFileEntries(
 			page.getGroupId(), folderId, WorkflowConstants.STATUS_IN_TRASH);
-	}
-
-	@Override
-	public void discardDraft(long nodeId, String title, double version)
-		throws PortalException {
-
-		wikiPagePersistence.removeByN_T_V(nodeId, title, version);
 	}
 
 	@Override
@@ -1166,25 +1145,6 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 				"}"));
 	}
 
-	/**
-	 * Returns the latest wiki page matching the group and the external
-	 * reference code
-	 *
-	 * @param  groupId the primary key of the group
-	 * @param  externalReferenceCode the wiki page's external reference code
-	 * @return the latest matching wiki page
-	 * @throws PortalException if a portal exception occurred
-	 */
-	@Override
-	public WikiPage getLatestPageByExternalReferenceCode(
-			long groupId, String externalReferenceCode)
-		throws PortalException {
-
-		return wikiPagePersistence.findByG_ERC_First(
-			groupId, externalReferenceCode,
-			PageVersionComparator.getInstance(false));
-	}
-
 	@Override
 	public List<WikiPage> getOrphans(List<WikiPage> pages)
 		throws PortalException {
@@ -1534,29 +1494,6 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 	}
 
 	@Override
-	public List<WikiPage> getRecentChanges(
-		long groupId, long nodeId, int start, int end) {
-
-		Calendar cal = CalendarFactoryUtil.getCalendar();
-
-		cal.add(Calendar.WEEK_OF_YEAR, -1);
-
-		return wikiPageFinder.findByModifiedDate(
-			groupId, nodeId, new Timestamp(cal.getTimeInMillis()), false, start,
-			end);
-	}
-
-	@Override
-	public int getRecentChangesCount(long groupId, long nodeId) {
-		Calendar cal = CalendarFactoryUtil.getCalendar();
-
-		cal.add(Calendar.WEEK_OF_YEAR, -1);
-
-		return wikiPageFinder.countByModifiedDate(
-			groupId, nodeId, cal.getTime(), false);
-	}
-
-	@Override
 	public List<WikiPage> getRedirectorPages(
 		long nodeId, boolean head, String redirectTitle, int status) {
 
@@ -1577,18 +1514,6 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 		throws PortalException {
 
 		return TempFileEntryUtil.getTempFileNames(groupId, userId, folderName);
-	}
-
-	@Override
-	public boolean hasDraftPage(long nodeId, String title) {
-		int count = wikiPagePersistence.countByN_T_S(
-			nodeId, title, WorkflowConstants.STATUS_DRAFT);
-
-		if (count > 0) {
-			return true;
-		}
-
-		return false;
 	}
 
 	@Override
@@ -1664,16 +1589,6 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 		}
 
 		return null;
-	}
-
-	@Override
-	public WikiPage movePageToTrash(
-			long userId, long nodeId, String title, double version)
-		throws PortalException {
-
-		WikiPage page = wikiPagePersistence.findByN_T_V(nodeId, title, version);
-
-		return movePageToTrash(userId, page);
 	}
 
 	@Override
@@ -1821,7 +1736,7 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 		newTitle = StringUtil.replace(
 			newTitle, CharPool.NO_BREAK_SPACE, CharPool.SPACE);
 
-		_wikiPageTitleValidator.validate(newTitle);
+		WikiPageTitleValidatorUtil.validate(newTitle);
 
 		if (StringUtil.equalsIgnoreCase(title, newTitle)) {
 			throw new DuplicatePageException(newTitle);
@@ -1962,27 +1877,6 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 			WikiPageConstants.REVERTED + " to " + version, false,
 			oldPage.getFormat(), _getParentPageTitle(oldPage),
 			oldPage.getRedirectTitle(), serviceContext);
-	}
-
-	@Override
-	public void subscribePage(long userId, long nodeId, String title)
-		throws PortalException {
-
-		WikiPage page = getPage(nodeId, title);
-
-		_subscriptionLocalService.addSubscription(
-			userId, page.getGroupId(), WikiPage.class.getName(),
-			page.getResourcePrimKey());
-	}
-
-	@Override
-	public void unsubscribePage(long userId, long nodeId, String title)
-		throws PortalException {
-
-		WikiPage page = getPage(nodeId, title);
-
-		_subscriptionLocalService.deleteSubscription(
-			userId, WikiPage.class.getName(), page.getResourcePrimKey());
 	}
 
 	@Override
@@ -3095,7 +2989,7 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 		subscriptionSender.setContextAttribute(
 			"[$PAGE_CONTENT$]", pageContent, false);
 		subscriptionSender.setContextAttribute(
-			"[$PAGE_DIFFS$]", _diffHtml.replaceStyles(pageDiffs), false);
+			"[$PAGE_DIFFS$]", DiffHtmlUtil.replaceStyles(pageDiffs), false);
 
 		WikiNode node = page.getNode();
 
@@ -3470,7 +3364,7 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 			throw new DuplicatePageException("{nodeId=" + nodeId + "}");
 		}
 
-		_wikiPageTitleValidator.validate(title);
+		WikiPageTitleValidatorUtil.validate(title);
 
 		_validate(nodeId, content, format);
 	}
@@ -3516,9 +3410,6 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 
 	@Reference
 	private ConfigurationProvider _configurationProvider;
-
-	@Reference
-	private DiffHtml _diffHtml;
 
 	@Reference
 	private ExpandoRowLocalService _expandoRowLocalService;
@@ -3586,9 +3477,6 @@ public class WikiPageLocalServiceImpl extends WikiPageLocalServiceBaseImpl {
 
 	@Reference
 	private WikiPageResourcePersistence _wikiPageResourcePersistence;
-
-	@Reference
-	private WikiPageTitleValidator _wikiPageTitleValidator;
 
 	@Reference
 	private WorkflowInstanceLinkLocalService _workflowInstanceLinkLocalService;

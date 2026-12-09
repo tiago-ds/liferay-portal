@@ -129,6 +129,11 @@ spec:
                         {{- with .statefulset.volumeMounts }}
                         {{- toYaml . | nindent 22 }}
                         {{- end }}
+                        {{- $rootValues := .root.Values }}
+                        {{- if and (not .name) $rootValues.clientExtensions.delivery.enabled (not $rootValues.configmap.overrideDefaults) }}
+                        {{- $agentConfigurationFileName := "com.liferay.portal.k8s.agent.configuration.PortalK8sAgentConfiguration.config" }}
+                        {{- toYaml (list (dict "mountPath" (printf "/opt/liferay/osgi/configs/%s" $agentConfigurationFileName) "name" "liferay-configmap" "subPath" $agentConfigurationFileName)) | nindent 22 }}
+                        {{- end }}
                         {{- range $k, $v := .statefulset.customVolumeMounts }}
                         {{- if and $v (gt (len $v) 0) }}
                         {{- toYaml $v | nindent 22 }}
@@ -309,15 +314,28 @@ spec:
             sectionName: {{ printf "%s-%s" $ctx.statefulset.network.endpointRef $slug }}
     rules:
         -   backendRefs:
-                -   name: {{ include "liferay.name" $ctx.root }}{{ $suffix }}
+                -   group: ""
+                    kind: Service
+                    name: {{ include "liferay.name" $ctx.root }}{{ $suffix }}
                     port: {{ $backendPort }}
+                    weight: 1
+            {{- if $ctx.statefulset.network.hsts.enabled }}
+            filters:
+                -   responseHeaderModifier:
+                        set:
+                            -   name: Strict-Transport-Security
+                                value: {{ $ctx.statefulset.network.hsts.value | quote }}
+                    type: ResponseHeaderModifier
+            {{- end }}
             matches:
                 -   path:
                         type: PathPrefix
                         value: /
             {{- with $ctx.statefulset.network.sessionPersistence }}
+            {{- if or (not (hasKey . "enabled")) .enabled }}
             sessionPersistence:
-                {{- toYaml . | nindent 16 }}
+                {{- omit . "enabled" | toYaml | nindent 16 }}
+            {{- end }}
             {{- end }}
             {{- with $ctx.statefulset.network.timeouts }}
             timeouts:
@@ -354,15 +372,28 @@ spec:
         {{- end }}
     rules:
         -   backendRefs:
-                -   name: {{ include "liferay.name" .root }}{{ $suffix }}
+                -   group: ""
+                    kind: Service
+                    name: {{ include "liferay.name" .root }}{{ $suffix }}
                     port: {{ $backendPort }}
+                    weight: 1
+            {{- if .statefulset.network.hsts.enabled }}
+            filters:
+                -   responseHeaderModifier:
+                        set:
+                            -   name: Strict-Transport-Security
+                                value: {{ .statefulset.network.hsts.value | quote }}
+                    type: ResponseHeaderModifier
+            {{- end }}
             matches:
                 -   path:
                         type: PathPrefix
                         value: /
             {{- with .statefulset.network.sessionPersistence }}
+            {{- if or (not (hasKey . "enabled")) .enabled }}
             sessionPersistence:
-                {{- toYaml . | nindent 16 }}
+                {{- omit . "enabled" | toYaml | nindent 16 }}
+            {{- end }}
             {{- end }}
             {{- with .statefulset.network.timeouts }}
             timeouts:
@@ -500,10 +531,7 @@ spec:
     ingress:
         {{- if and .statefulset.network .statefulset.network.enabled .statefulset.networkPolicy.allowGatewayIngress }}
         -   from:
-                -   namespaceSelector:
-                        matchLabels:
-                            kubernetes.io/metadata.name: {{ .statefulset.networkPolicy.gatewayNamespace | quote }}
-                    podSelector:
+                -   podSelector:
                         matchLabels:
                             app.kubernetes.io/managed-by: envoy-gateway
                             app.kubernetes.io/name: {{ .statefulset.networkPolicy.gatewayPodLabel | quote }}
@@ -525,6 +553,15 @@ spec:
                     protocol: TCP
                 -   port: session
                     protocol: TCP
+        {{- if .statefulset.networkPolicy.allowMetricsIngress }}
+        -   from:
+                -   namespaceSelector:
+                        matchLabels:
+                            kubernetes.io/metadata.name: {{ .statefulset.networkPolicy.metricsNamespace | quote }}
+            ports:
+                -   port: {{ .statefulset.networkPolicy.metricsPort }}
+                    protocol: TCP
+        {{- end }}
         {{- with .statefulset.networkPolicy.extraIngress }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

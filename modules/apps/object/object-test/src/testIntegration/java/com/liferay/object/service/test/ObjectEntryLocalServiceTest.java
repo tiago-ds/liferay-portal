@@ -18,7 +18,6 @@ import com.liferay.asset.kernel.service.AssetEntryLocalService;
 import com.liferay.asset.kernel.service.AssetTagGroupRelLocalService;
 import com.liferay.asset.kernel.service.AssetTagLocalService;
 import com.liferay.asset.kernel.service.AssetVocabularyGroupRelLocalService;
-import com.liferay.asset.kernel.service.AssetVocabularyLocalService;
 import com.liferay.asset.kernel.service.persistence.AssetEntryQuery;
 import com.liferay.asset.test.util.AssetTestUtil;
 import com.liferay.commerce.currency.model.CommerceCurrency;
@@ -66,6 +65,7 @@ import com.liferay.object.constants.ObjectActionExecutorConstants;
 import com.liferay.object.constants.ObjectActionTriggerConstants;
 import com.liferay.object.constants.ObjectDefinitionConstants;
 import com.liferay.object.constants.ObjectDefinitionSettingConstants;
+import com.liferay.object.constants.ObjectEntryConstants;
 import com.liferay.object.constants.ObjectEntryFolderConstants;
 import com.liferay.object.constants.ObjectFieldConstants;
 import com.liferay.object.constants.ObjectFieldSettingConstants;
@@ -145,6 +145,7 @@ import com.liferay.object.test.util.EncryptedObjectFieldTestUtil;
 import com.liferay.object.test.util.ObjectDefinitionTestUtil;
 import com.liferay.object.test.util.ObjectEntryFolderTestUtil;
 import com.liferay.object.test.util.ObjectRelationshipTestUtil;
+import com.liferay.object.test.util.ObjectStateTransitionTestUtil;
 import com.liferay.object.test.util.TreeTestUtil;
 import com.liferay.object.tree.Node;
 import com.liferay.object.tree.Tree;
@@ -211,6 +212,7 @@ import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.SystemEventLocalService;
 import com.liferay.portal.kernel.service.UserLocalService;
 import com.liferay.portal.kernel.service.WorkflowDefinitionLinkLocalService;
+import com.liferay.portal.kernel.service.WorkflowInstanceLinkLocalService;
 import com.liferay.portal.kernel.test.AssertUtils;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.TestInfo;
@@ -218,7 +220,6 @@ import com.liferay.portal.kernel.test.randomizerbumpers.NumericStringRandomizerB
 import com.liferay.portal.kernel.test.randomizerbumpers.UniqueStringRandomizerBumper;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
-import com.liferay.portal.kernel.test.rule.SynchronousDestinationTestRule;
 import com.liferay.portal.kernel.test.util.CompanyTestUtil;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
@@ -254,6 +255,7 @@ import com.liferay.portal.kernel.workflow.WorkflowInstance;
 import com.liferay.portal.kernel.workflow.WorkflowInstanceManager;
 import com.liferay.portal.kernel.workflow.WorkflowTask;
 import com.liferay.portal.kernel.workflow.WorkflowTaskManager;
+import com.liferay.portal.preview.PreviewableResolverUtil;
 import com.liferay.portal.security.audit.event.generators.constants.EventTypes;
 import com.liferay.portal.security.script.management.test.rule.ScriptManagementConfigurationTestRule;
 import com.liferay.portal.test.log.LogCapture;
@@ -267,6 +269,7 @@ import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
 import com.liferay.portal.vulcan.util.LocalDateTimeUtil;
 import com.liferay.portal.vulcan.util.LocalizedMapUtil;
 import com.liferay.portal.workflow.manager.WorkflowDefinitionManager;
+import com.liferay.trash.exception.TrashEntryException;
 import com.liferay.trash.model.TrashEntry;
 import com.liferay.trash.service.TrashEntryLocalService;
 
@@ -304,6 +307,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import javax.crypto.spec.SecretKeySpec;
 
@@ -341,8 +345,7 @@ public class ObjectEntryLocalServiceTest {
 		new AggregateTestRule(
 			new LiferayIntegrationTestRule(),
 			PermissionCheckerMethodTestRule.INSTANCE,
-			ScriptManagementConfigurationTestRule.INSTANCE,
-			SynchronousDestinationTestRule.INSTANCE);
+			ScriptManagementConfigurationTestRule.INSTANCE);
 
 	@BeforeClass
 	public static void setUpClass() throws Exception {
@@ -761,6 +764,51 @@ public class ObjectEntryLocalServiceTest {
 				relationshipObjectField2.getName(), 0
 			).build(),
 			ServiceContextTestUtil.getServiceContext());
+	}
+
+	@FeatureFlag("LPD-72278")
+	@Test
+	public void testAddDraftObjectEntry() throws Exception {
+		ObjectEntry headObjectEntry = _addObjectEntry(
+			0, _irrelevantObjectDefinition.getObjectDefinitionId(),
+			Collections.emptyMap());
+
+		AssertUtils.assertFailure(
+			ObjectEntryStatusException.class, "Draft status is not allowed",
+			() -> _objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(), Collections.emptyMap(),
+				ServiceContextTestUtil.getServiceContext()));
+
+		_irrelevantObjectDefinition = _updateEnableObjectEntryDraft(
+			_irrelevantObjectDefinition);
+
+		AssertUtils.assertFailure(
+			ObjectEntryStatusException.class, "Draft status is not allowed",
+			() -> _objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(), Collections.emptyMap(),
+				ServiceContextTestUtil.getServiceContext()));
+
+		_irrelevantObjectDefinition = _updateEnableObjectEntryVersioning(
+			_irrelevantObjectDefinition);
+
+		int version = RandomTestUtil.randomInt();
+
+		ObjectEntry draftObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				version, Collections.emptyMap(),
+				ServiceContextTestUtil.getServiceContext());
+
+		Assert.assertEquals(
+			headObjectEntry.getObjectEntryId(),
+			draftObjectEntry.getHeadObjectEntryId());
+		Assert.assertEquals(
+			WorkflowConstants.STATUS_DRAFT, draftObjectEntry.getStatus());
+		Assert.assertEquals(
+			ObjectEntryConstants.TYPE_DRAFT, draftObjectEntry.getType());
+		Assert.assertEquals(version, draftObjectEntry.getVersion());
 	}
 
 	@Test
@@ -1425,6 +1473,48 @@ public class ObjectEntryLocalServiceTest {
 	}
 
 	@Test
+	@TestInfo("LPS-181663")
+	public void testAddObjectEntryAsDraftWithWorkflow() throws Exception {
+		ObjectDefinition objectDefinition = _updateEnableObjectEntryDraft(
+			ObjectDefinitionTestUtil.publishObjectDefinition());
+
+		_updateWorkflowDefinitionLink(objectDefinition, "Single Approver");
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext();
+
+		serviceContext.setWorkflowAction(WorkflowConstants.ACTION_SAVE_DRAFT);
+
+		ObjectEntry objectEntry = _addObjectEntry(
+			objectDefinition, Collections.emptyMap(), serviceContext);
+
+		_assertObjectEntryStatus(WorkflowConstants.STATUS_DRAFT, objectEntry);
+
+		Assert.assertNull(
+			_workflowInstanceLinkLocalService.fetchWorkflowInstanceLink(
+				TestPropsValues.getCompanyId(), objectEntry.getNonzeroGroupId(),
+				objectDefinition.getClassName(),
+				objectEntry.getObjectEntryId()));
+
+		serviceContext.setWorkflowAction(WorkflowConstants.ACTION_PUBLISH);
+
+		_objectEntryLocalService.updateObjectEntry(
+			TestPropsValues.getUserId(), objectEntry.getObjectEntryId(),
+			objectEntry.getObjectEntryFolderId(), Collections.emptyMap(),
+			serviceContext);
+
+		_assertObjectEntryStatus(WorkflowConstants.STATUS_PENDING, objectEntry);
+
+		Assert.assertNotNull(
+			_workflowInstanceLinkLocalService.fetchWorkflowInstanceLink(
+				TestPropsValues.getCompanyId(), objectEntry.getNonzeroGroupId(),
+				objectDefinition.getClassName(),
+				objectEntry.getObjectEntryId()));
+
+		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
+	}
+
+	@Test
 	public void testAddObjectEntryToStagingGroup() throws Exception {
 		Group liveGroup = null;
 
@@ -2039,6 +2129,89 @@ public class ObjectEntryLocalServiceTest {
 	}
 
 	@Test
+	public void testAddObjectEntryWithDuplicateUniqueValue() throws Exception {
+		ObjectField objectField = new TextObjectFieldBuilder(
+		).labelMap(
+			HashMapBuilder.put(
+				LocaleUtil.BRAZIL, RandomTestUtil.randomString()
+			).put(
+				LocaleUtil.SPAIN, RandomTestUtil.randomString()
+			).put(
+				LocaleUtil.US, RandomTestUtil.randomString()
+			).build()
+		).name(
+			"a" + RandomTestUtil.randomString()
+		).objectFieldSettings(
+			Collections.singletonList(
+				new ObjectFieldSettingBuilder(
+				).name(
+					ObjectFieldSettingConstants.NAME_UNIQUE_VALUES
+				).value(
+					Boolean.TRUE.toString()
+				).build())
+		).build();
+
+		ObjectDefinition objectDefinition = _publishCustomObjectDefinition(
+			Collections.singletonList(objectField));
+
+		String value = RandomTestUtil.randomString();
+
+		_addObjectEntry(
+			0, objectDefinition.getObjectDefinitionId(),
+			HashMapBuilder.<String, Serializable>put(
+				objectField.getName(), value
+			).build());
+
+		User user = UserTestUtil.addUser(
+			TestPropsValues.getGroupId(), LocaleUtil.BRAZIL);
+
+		Locale originalThemeDisplayLocale =
+			LocaleThreadLocal.getThemeDisplayLocale();
+
+		LocaleThreadLocal.setThemeDisplayLocale(LocaleUtil.SPAIN);
+
+		ObjectEntryValuesException.UniqueValueConstraintViolation
+			uniqueValueConstraintViolation = Assert.assertThrows(
+				ObjectEntryValuesException.UniqueValueConstraintViolation.class,
+				() -> _objectEntryLocalService.addObjectEntry(
+					0, user.getUserId(),
+					objectDefinition.getObjectDefinitionId(),
+					ObjectEntryFolderConstants.
+						PARENT_OBJECT_ENTRY_FOLDER_ID_DEFAULT,
+					null,
+					HashMapBuilder.<String, Serializable>put(
+						objectField.getName(), value
+					).build(),
+					ServiceContextTestUtil.getServiceContext()));
+
+		Assert.assertEquals(
+			Collections.singletonList(objectField.getLabel(LocaleUtil.SPAIN)),
+			uniqueValueConstraintViolation.getArguments());
+
+		LocaleThreadLocal.setThemeDisplayLocale(null);
+
+		uniqueValueConstraintViolation = Assert.assertThrows(
+			ObjectEntryValuesException.UniqueValueConstraintViolation.class,
+			() -> _objectEntryLocalService.addObjectEntry(
+				0, user.getUserId(), objectDefinition.getObjectDefinitionId(),
+				ObjectEntryFolderConstants.
+					PARENT_OBJECT_ENTRY_FOLDER_ID_DEFAULT,
+				null,
+				HashMapBuilder.<String, Serializable>put(
+					objectField.getName(), value
+				).build(),
+				ServiceContextTestUtil.getServiceContext()));
+
+		Assert.assertEquals(
+			Collections.singletonList(objectField.getLabel(LocaleUtil.BRAZIL)),
+			uniqueValueConstraintViolation.getArguments());
+
+		LocaleThreadLocal.setThemeDisplayLocale(originalThemeDisplayLocale);
+
+		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
+	}
+
+	@Test
 	public void testAddObjectEntryWithEmailAddressObjectField()
 		throws Exception {
 
@@ -2296,10 +2469,19 @@ public class ObjectEntryLocalServiceTest {
 			try (ResultSet resultSet = preparedStatement.executeQuery()) {
 				resultSet.next();
 
+				String encryptedValue = resultSet.getString(
+					objectField.getDBColumnName());
+
 				Assert.assertEquals(
-					_encryptor.encrypt(
-						new SecretKeySpec(Base64.decode(key), "AES"), "Baker"),
-					resultSet.getString(objectField.getDBColumnName()));
+					"Baker",
+					_encryptor.decryptAuthenticated(
+						new SecretKeySpec(Base64.decode(key), "AES"),
+						StringUtil.removeSubstrings(
+							encryptedValue, "${aesGcm:v1:",
+							StringPool.CLOSE_CURLY_BRACE)));
+				Assert.assertTrue(encryptedValue.startsWith("${aesGcm:v1:"));
+				Assert.assertTrue(
+					encryptedValue.endsWith(StringPool.CLOSE_CURLY_BRACE));
 			}
 		}
 
@@ -2498,60 +2680,48 @@ public class ObjectEntryLocalServiceTest {
 		_objectFieldLocalService.deleteObjectField(objectField5);
 	}
 
+	@FeatureFlag("LPD-108620")
 	@Test
 	public void testAddObjectEntryWithFormulaObjectFieldAndObjectRelationship()
 		throws Exception {
 
-		ObjectDefinition objectDefinition1 =
-			ObjectDefinitionTestUtil.publishObjectDefinition();
-		ObjectDefinition objectDefinition2 =
-			ObjectDefinitionTestUtil.publishObjectDefinition();
+		_testAddObjectEntryWithFormulaObjectFieldAndObjectRelationship(
+			ObjectRelationshipConstants.TYPE_ONE_TO_MANY);
+		_testAddObjectEntryWithFormulaObjectFieldAndObjectRelationship(
+			ObjectRelationshipConstants.TYPE_ONE_TO_ONE);
+	}
 
-		ObjectRelationshipTestUtil.addObjectRelationship(
-			_objectRelationshipLocalService, objectDefinition1,
-			objectDefinition2,
-			ObjectRelationshipConstants.DELETION_TYPE_CASCADE,
-			StringUtil.randomId(),
-			ObjectRelationshipConstants.TYPE_MANY_TO_MANY);
-		ObjectRelationshipTestUtil.addObjectRelationship(
-			_objectRelationshipLocalService, objectDefinition1,
-			objectDefinition2,
-			ObjectRelationshipConstants.DELETION_TYPE_CASCADE,
-			"objectRelationship", ObjectRelationshipConstants.TYPE_ONE_TO_MANY);
+	@Test
+	public void testAddObjectEntryWithFormulaObjectFieldAndObjectValidationRule()
+		throws Exception {
 
-		ObjectField objectField1 = ObjectFieldUtil.addCustomObjectField(
-			new IntegerObjectFieldBuilder(
-			).labelMap(
-				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString())
-			).localized(
-				true
-			).name(
-				"a" + RandomTestUtil.randomString()
-			).objectDefinitionId(
-				objectDefinition1.getObjectDefinitionId()
-			).userId(
-				TestPropsValues.getUserId()
-			).build());
-		ObjectField objectField2 = ObjectFieldUtil.addCustomObjectField(
+		ObjectField objectField1 = _addCustomObjectField(
 			new IntegerObjectFieldBuilder(
 			).labelMap(
 				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString())
 			).name(
 				"a" + RandomTestUtil.randomString()
 			).objectDefinitionId(
-				objectDefinition2.getObjectDefinitionId()
-			).userId(
-				TestPropsValues.getUserId()
+				_objectDefinition.getObjectDefinitionId()
+			).build());
+		ObjectField objectField2 = _addCustomObjectField(
+			new IntegerObjectFieldBuilder(
+			).labelMap(
+				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString())
+			).name(
+				"a" + RandomTestUtil.randomString()
+			).objectDefinitionId(
+				_objectDefinition.getObjectDefinitionId()
 			).build());
 
-		ObjectField objectField3 = ObjectFieldUtil.addCustomObjectField(
+		ObjectField objectField3 = _addCustomObjectField(
 			new FormulaObjectFieldBuilder(
 			).labelMap(
 				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString())
 			).name(
 				"a" + RandomTestUtil.randomString()
 			).objectDefinitionId(
-				objectDefinition2.getObjectDefinitionId()
+				_objectDefinition.getObjectDefinitionId()
 			).objectFieldSettings(
 				Arrays.asList(
 					new ObjectFieldSettingBuilder(
@@ -2564,68 +2734,49 @@ public class ObjectEntryLocalServiceTest {
 					).name(
 						"script"
 					).value(
-						String.format(
-							"r_objectRelationship_%s_%s + %s",
-							objectDefinition1.getPKObjectFieldName(),
-							objectField1.getName(), objectField2.getName())
+						objectField1.getName() + " + " + objectField2.getName()
 					).build())
-			).userId(
-				TestPropsValues.getUserId()
 			).build());
 
-		Locale originalThemeDisplayLocale =
-			LocaleThreadLocal.getThemeDisplayLocale();
+		ObjectValidationRule objectValidationRule = _addObjectValidationRule(
+			ObjectValidationRuleConstants.ENGINE_TYPE_DDM,
+			LocalizedMapUtil.getLocalizedMap(
+				"The sum must be less than or equal to 50"),
+			objectField3.getName() + " <= 50");
+
+		ObjectEntry objectEntry = _addObjectEntry(
+			HashMapBuilder.<String, Serializable>put(
+				"emailAddressRequired", "bob@liferay.com"
+			).put(
+				"listTypeEntryKeyRequired", "listTypeEntryKey1"
+			).put(
+				objectField1.getName(), 25
+			).put(
+				objectField2.getName(), 25
+			).build());
+
+		Assert.assertEquals(
+			50,
+			MapUtil.getInteger(
+				objectEntry.getValues(), objectField3.getName()));
 
 		try {
-			int randomInt1 = RandomTestUtil.randomInt(1, 10);
-			int randomInt2 = RandomTestUtil.randomInt(1, 10);
-			int randomInt3 = RandomTestUtil.randomInt(1, 10);
-
-			ObjectEntry objectEntry = _addObjectEntry(
-				0, objectDefinition2.getObjectDefinitionId(),
+			_addObjectEntry(
 				HashMapBuilder.<String, Serializable>put(
-					"r_objectRelationship_" +
-						objectDefinition1.getPKObjectFieldName(),
-					() -> {
-						ObjectEntry relatedObjectEntry = _addObjectEntry(
-							0, objectDefinition1.getObjectDefinitionId(),
-							Collections.singletonMap(
-								objectField1.getI18nObjectFieldName(),
-								HashMapBuilder.put(
-									"en_US", randomInt1
-								).put(
-									"pt_BR", randomInt2
-								).build()));
-
-						return relatedObjectEntry.getObjectEntryId();
-					}
+					"emailAddressRequired", "bob@liferay.com"
 				).put(
-					objectField2.getName(), randomInt3
+					"listTypeEntryKeyRequired", "listTypeEntryKey1"
+				).put(
+					objectField1.getName(), 30
+				).put(
+					objectField2.getName(), 30
 				).build());
 
-			LocaleThreadLocal.setThemeDisplayLocale(LocaleUtil.BRAZIL);
-
-			Assert.assertEquals(
-				randomInt2 + randomInt3,
-				MapUtil.getInteger(
-					_objectEntryLocalService.getValues(objectEntry),
-					objectField3.getName()));
-
-			LocaleThreadLocal.setThemeDisplayLocale(LocaleUtil.US);
-
-			Assert.assertEquals(
-				randomInt1 + randomInt3,
-				MapUtil.getInteger(
-					_objectEntryLocalService.getValues(objectEntry),
-					objectField3.getName()));
+			Assert.fail();
 		}
-		finally {
-			LocaleThreadLocal.setThemeDisplayLocale(originalThemeDisplayLocale);
-
-			_objectDefinitionLocalService.deleteObjectDefinition(
-				objectDefinition1);
-			_objectDefinitionLocalService.deleteObjectDefinition(
-				objectDefinition2);
+		catch (ModelListenerException modelListenerException) {
+			_assertFailureObjectValidationRule(
+				modelListenerException, objectValidationRule);
 		}
 	}
 
@@ -2905,6 +3056,15 @@ public class ObjectEntryLocalServiceTest {
 	}
 
 	@Test
+	public void testAddObjectEntryWithJavaDelegateObjectValidationRule()
+		throws Exception {
+
+		_testAddObjectEntryWithJavaDelegateObjectValidationRule(
+			RandomTestUtil.randomString());
+		_testAddObjectEntryWithJavaDelegateObjectValidationRule(null);
+	}
+
+	@Test
 	public void testAddObjectEntryWithLocaleVariantAndLocalizedValues()
 		throws Exception {
 
@@ -3089,7 +3249,6 @@ public class ObjectEntryLocalServiceTest {
 		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
 	}
 
-	@FeatureFlag("LPD-11388")
 	@Test
 	public void testAddObjectEntryWithLocalizedLocationObjectField()
 		throws Exception {
@@ -3206,7 +3365,6 @@ public class ObjectEntryLocalServiceTest {
 		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
 	}
 
-	@FeatureFlag("LPD-11388")
 	@Test
 	public void testAddObjectEntryWithLocationObjectField() throws Exception {
 		ObjectDefinition objectDefinition =
@@ -3342,6 +3500,17 @@ public class ObjectEntryLocalServiceTest {
 		_testAddObjectEntryWithObjectEntryScheduleEnabled(
 			true, WorkflowConstants.STATUS_DRAFT,
 			WorkflowConstants.ACTION_SAVE_DRAFT);
+	}
+
+	@FeatureFlag("LPD-108620")
+	@Test
+	public void testAddObjectEntryWithObjectRelationshipAndObjectValidationRule()
+		throws Exception {
+
+		_testAddObjectEntryWithObjectRelationshipAndObjectValidationRule(
+			ObjectRelationshipConstants.TYPE_ONE_TO_MANY);
+		_testAddObjectEntryWithObjectRelationshipAndObjectValidationRule(
+			ObjectRelationshipConstants.TYPE_ONE_TO_ONE);
 	}
 
 	@Test
@@ -3632,9 +3801,72 @@ public class ObjectEntryLocalServiceTest {
 
 		_assertCount(4);
 
-		// Field must not be empty
+		// Field must match external reference code
 
 		ObjectValidationRule objectValidationRule5 = _addObjectValidationRule(
+			ObjectValidationRuleConstants.ENGINE_TYPE_DDM,
+			LocalizedMapUtil.getLocalizedMap(
+				"Field must match external reference code"),
+			"firstName == externalReferenceCode");
+
+		String externalReferenceCode = RandomTestUtil.randomString();
+
+		_addObjectEntry(
+			HashMapBuilder.<String, Serializable>put(
+				"birthday", "2000-12-25"
+			).put(
+				"date", tomorrowLocalDate.toString()
+			).put(
+				"emailAddressRequired", "bob@liferay.com"
+			).put(
+				"externalReferenceCode", externalReferenceCode
+			).put(
+				"firstName", externalReferenceCode
+			).put(
+				"lastName", "Doe"
+			).put(
+				"listTypeEntryKeyRequired", "listTypeEntryKey1"
+			).put(
+				"middleName", "Doe"
+			).put(
+				"time", timeString
+			).build());
+
+		_assertCount(5);
+
+		try {
+			_addObjectEntry(
+				HashMapBuilder.<String, Serializable>put(
+					"birthday", "2000-12-25"
+				).put(
+					"date", tomorrowLocalDate.toString()
+				).put(
+					"emailAddressRequired", "bob@liferay.com"
+				).put(
+					"firstName", RandomTestUtil.randomString()
+				).put(
+					"lastName", "Doe"
+				).put(
+					"listTypeEntryKeyRequired", "listTypeEntryKey1"
+				).put(
+					"middleName", "Doe"
+				).put(
+					"time", timeString
+				).build());
+
+			Assert.fail();
+		}
+		catch (ModelListenerException modelListenerException) {
+			_assertFailureObjectValidationRule(
+				modelListenerException, objectValidationRule5);
+		}
+
+		_objectValidationRuleLocalService.deleteObjectValidationRule(
+			objectValidationRule5);
+
+		// Field must not be empty
+
+		ObjectValidationRule objectValidationRule6 = _addObjectValidationRule(
 			ObjectValidationRuleConstants.ENGINE_TYPE_DDM,
 			LocalizedMapUtil.getLocalizedMap("Field must not be empty"),
 			"NOT(isEmpty(textLocalized))");
@@ -3657,7 +3889,7 @@ public class ObjectEntryLocalServiceTest {
 				"time", timeString
 			).build());
 
-		_assertCount(5);
+		_assertCount(6);
 
 		try {
 			_addObjectEntry(
@@ -3687,18 +3919,16 @@ public class ObjectEntryLocalServiceTest {
 					getObjectValidationRuleResults();
 
 			_assertObjectValidationRuleResult(
-				objectValidationRule5.getErrorLabel(LocaleUtil.getDefault()),
-				null,
-				objectValidationRuleResults.get(
-					objectValidationRuleResults.size() - 1));
+				objectValidationRule6.getErrorLabel(LocaleUtil.getDefault()),
+				null, objectValidationRuleResults.getLast());
 		}
 
 		_objectValidationRuleLocalService.deleteObjectValidationRule(
-			objectValidationRule5);
+			objectValidationRule6);
 
 		// Field must not match external reference code
 
-		ObjectValidationRule objectValidationRule6 = _addObjectValidationRule(
+		ObjectValidationRule objectValidationRule7 = _addObjectValidationRule(
 			ObjectValidationRuleConstants.ENGINE_TYPE_GROOVY,
 			LocalizedMapUtil.getLocalizedMap(
 				"Field must not match external reference code"),
@@ -3721,13 +3951,13 @@ public class ObjectEntryLocalServiceTest {
 				"time", timeString
 			).build());
 
-		_assertCount(6);
+		_assertCount(7);
 
 		// Must be over 18 years old
 
 		Class<?> clazz = getClass();
 
-		ObjectValidationRule objectValidationRule7 = _addObjectValidationRule(
+		ObjectValidationRule objectValidationRule8 = _addObjectValidationRule(
 			ObjectValidationRuleConstants.ENGINE_TYPE_GROOVY,
 			LocalizedMapUtil.getLocalizedMap("Must be over 18 years old"),
 			StringUtil.read(
@@ -3749,11 +3979,11 @@ public class ObjectEntryLocalServiceTest {
 				"time", timeString
 			).build());
 
-		_assertCount(7);
+		_assertCount(8);
 
 		// Names must be equals
 
-		ObjectValidationRule objectValidationRule8 = _addObjectValidationRule(
+		ObjectValidationRule objectValidationRule9 = _addObjectValidationRule(
 			ObjectValidationRuleConstants.ENGINE_TYPE_DDM,
 			LocalizedMapUtil.getLocalizedMap("Names must be equals"),
 			"equals(lastName, middleName)");
@@ -3777,9 +4007,9 @@ public class ObjectEntryLocalServiceTest {
 				"time", timeString
 			).build());
 
-		_assertCount(8);
+		_assertCount(9);
 
-		String externalReferenceCode = RandomTestUtil.randomString();
+		externalReferenceCode = RandomTestUtil.randomString();
 
 		values = HashMapBuilder.<String, Serializable>put(
 			"birthday", "2010-12-25"
@@ -3816,10 +4046,6 @@ public class ObjectEntryLocalServiceTest {
 				objectValidationRuleEngineException.
 					getObjectValidationRuleResults();
 
-			Assert.assertEquals(
-				objectValidationRuleResults.toString(), 6,
-				objectValidationRuleResults.size());
-
 			_assertObjectValidationRuleResult(
 				objectValidationRule2.getErrorLabel(LocaleUtil.getDefault()),
 				null, objectValidationRuleResults.get(0));
@@ -3830,22 +4056,26 @@ public class ObjectEntryLocalServiceTest {
 				objectValidationRule4.getErrorLabel(LocaleUtil.getDefault()),
 				null, objectValidationRuleResults.get(2));
 			_assertObjectValidationRuleResult(
-				objectValidationRule6.getErrorLabel(LocaleUtil.getDefault()),
+				objectValidationRule7.getErrorLabel(LocaleUtil.getDefault()),
 				null, objectValidationRuleResults.get(3));
 			_assertObjectValidationRuleResult(
-				objectValidationRule7.getErrorLabel(LocaleUtil.getDefault()),
+				objectValidationRule8.getErrorLabel(LocaleUtil.getDefault()),
 				null, objectValidationRuleResults.get(4));
 			_assertObjectValidationRuleResult(
-				objectValidationRule8.getErrorLabel(LocaleUtil.getDefault()),
+				objectValidationRule9.getErrorLabel(LocaleUtil.getDefault()),
 				null, objectValidationRuleResults.get(5));
+
+			Assert.assertEquals(
+				objectValidationRuleResults.toString(), 6,
+				objectValidationRuleResults.size());
 		}
 
-		// Disable object validation rule 8
+		// Disable object validation rule 9
 
-		objectValidationRule8.setActive(false);
+		objectValidationRule9.setActive(false);
 
 		_objectValidationRuleLocalService.updateObjectValidationRule(
-			objectValidationRule8);
+			objectValidationRule9);
 
 		_addObjectEntry(
 			HashMapBuilder.<String, Serializable>put(
@@ -3864,7 +4094,7 @@ public class ObjectEntryLocalServiceTest {
 				"time", timeString
 			).build());
 
-		_assertCount(9);
+		_assertCount(10);
 
 		// No such engine
 
@@ -3902,7 +4132,7 @@ public class ObjectEntryLocalServiceTest {
 			ObjectEntryFolderConstants.PARENT_OBJECT_ENTRY_FOLDER_ID_DEFAULT,
 			null, values, serviceContext);
 
-		_assertCount(10);
+		_assertCount(11);
 	}
 
 	@Test
@@ -4570,6 +4800,17 @@ public class ObjectEntryLocalServiceTest {
 		_assertFriendlyURLEntries(0, siteObjectDefinition, siteObjectEntry2);
 	}
 
+	@FeatureFlags(
+		featureFlags = {@FeatureFlag("LPD-108620"), @FeatureFlag("LPD-72278")}
+	)
+	@Test
+	public void testAddOrUpdateObjectEntryWithOneToOneObjectRelationship()
+		throws Exception {
+
+		_testAddOrUpdateObjectEntryWithOneToOneObjectRelationship(false);
+		_testAddOrUpdateObjectEntryWithOneToOneObjectRelationship(true);
+	}
+
 	@Test
 	public void testAuditRouter() throws Exception {
 		Queue<AuditMessage> auditMessages = new LinkedList<>();
@@ -5017,7 +5258,6 @@ public class ObjectEntryLocalServiceTest {
 				objectEntry.getClass(), objectEntry.getPrimaryKeyObj()));
 	}
 
-	@FeatureFlag("LPD-99403")
 	@Test
 	public void testCopyAndMoveObjectEntryWithAssetTagScopedByDepotEntryType()
 		throws Exception {
@@ -5157,6 +5397,7 @@ public class ObjectEntryLocalServiceTest {
 				copyObjectEntryValues, "listTypeEntryKeyRequired"));
 	}
 
+	@FeatureFlag("LPD-72278")
 	@Test
 	public void testDeleteObjectEntry() throws Exception {
 		ObjectEntry objectEntry1 = _addObjectEntry(
@@ -5186,15 +5427,13 @@ public class ObjectEntryLocalServiceTest {
 		List<SystemEvent> systemEvents =
 			_systemEventLocalService.getSystemEvents(
 				0, _portal.getClassNameId(objectEntry1.getModelClassName()),
-				objectEntry1.getPrimaryKey());
+				objectEntry1.getPrimaryKey(), SystemEventConstants.TYPE_DELETE);
 
 		SystemEvent systemEvent = systemEvents.get(0);
 
 		Assert.assertEquals(
 			objectEntry1.getExternalReferenceCode(),
 			systemEvent.getClassExternalReferenceCode());
-		Assert.assertEquals(
-			SystemEventConstants.TYPE_DELETE, systemEvent.getType());
 
 		AssertUtils.assertFailure(
 			NoSuchObjectEntryException.class,
@@ -5329,6 +5568,70 @@ public class ObjectEntryLocalServiceTest {
 			draftObjectDefinition);
 		_objectDefinitionLocalService.deleteObjectDefinition(
 			publishedObjectDefinition);
+
+		// Delete object entry with draft object entries
+
+		ObjectDefinition objectDefinition = _publishCustomObjectDefinition(
+			Arrays.asList(
+				ObjectFieldUtil.createObjectField(
+					ObjectFieldConstants.BUSINESS_TYPE_TEXT,
+					ObjectFieldConstants.DB_TYPE_STRING,
+					RandomTestUtil.randomString(), StringUtil.randomId())));
+
+		objectDefinition = _updateEnableObjectEntryDraft(objectDefinition);
+		objectDefinition = _updateEnableObjectEntryVersioning(objectDefinition);
+
+		ObjectEntry objectEntry6 = _addObjectEntry(
+			0, objectDefinition.getObjectDefinitionId(),
+			Collections.emptyMap());
+
+		ObjectEntry draftObjectEntry1 =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), objectEntry6.getObjectEntryId(),
+				RandomTestUtil.randomInt(), Collections.emptyMap(),
+				ServiceContextTestUtil.getServiceContext());
+		ObjectEntry draftObjectEntry2 =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), objectEntry6.getObjectEntryId(),
+				RandomTestUtil.randomInt(), Collections.emptyMap(),
+				ServiceContextTestUtil.getServiceContext());
+
+		_objectEntryLocalService.deleteObjectEntry(objectEntry6);
+
+		Assert.assertNull(
+			_objectEntryLocalService.fetchObjectEntry(
+				draftObjectEntry1.getObjectEntryId()));
+		Assert.assertNull(
+			_objectEntryLocalService.fetchObjectEntry(
+				draftObjectEntry2.getObjectEntryId()));
+
+		// Delete object entry with latest approved object entry
+
+		ObjectEntry objectEntry7 = _addObjectEntry(
+			0, objectDefinition.getObjectDefinitionId(),
+			Collections.emptyMap());
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext();
+
+		serviceContext.setWorkflowAction(WorkflowConstants.ACTION_SAVE_DRAFT);
+
+		_objectEntryLocalService.updateObjectEntry(
+			TestPropsValues.getUserId(), objectEntry7.getObjectEntryId(),
+			objectEntry7.getObjectEntryFolderId(), Collections.emptyMap(),
+			serviceContext);
+
+		ObjectEntry latestApprovedObjectEntry =
+			_objectEntryLocalService.fetchObjectEntryByHeadObjectEntryId(
+				objectEntry7.getObjectEntryId());
+
+		_objectEntryLocalService.deleteObjectEntry(objectEntry7);
+
+		Assert.assertNull(
+			_objectEntryLocalService.fetchObjectEntry(
+				latestApprovedObjectEntry.getObjectEntryId()));
+
+		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
 	}
 
 	@Test
@@ -5444,15 +5747,13 @@ public class ObjectEntryLocalServiceTest {
 		List<SystemEvent> systemEvents =
 			_systemEventLocalService.getSystemEvents(
 				0, _portal.getClassNameId(objectEntry1.getModelClassName()),
-				objectEntry1.getPrimaryKey());
+				objectEntry1.getPrimaryKey(), SystemEventConstants.TYPE_DELETE);
 
 		SystemEvent systemEvent = systemEvents.get(0);
 
 		Assert.assertEquals(
 			objectEntry1.getExternalReferenceCode(),
 			systemEvent.getClassExternalReferenceCode());
-		Assert.assertEquals(
-			SystemEventConstants.TYPE_DELETE, systemEvent.getType());
 	}
 
 	@Test
@@ -5507,6 +5808,57 @@ public class ObjectEntryLocalServiceTest {
 			_objectDefinitionLocalService,
 			new String[] {"C_A", "C_AA", "C_AB", "C_AAA", "C_AAB"},
 			_objectEntryLocalService, _objectRelationshipLocalService);
+	}
+
+	@FeatureFlag("LPD-72278")
+	@Test
+	@TestInfo("LPD-110889")
+	public void testFetchObjectEntry() throws Exception {
+		_objectDefinition.setFriendlyURLSeparator(
+			StringUtil.toLowerCase(RandomTestUtil.randomString()));
+
+		_objectDefinition = _updateEnableObjectEntryDraft(_objectDefinition);
+		_objectDefinition = _updateEnableObjectEntryVersioning(
+			_objectDefinition);
+
+		Map<String, Serializable> values =
+			HashMapBuilder.<String, Serializable>put(
+				"emailAddressRequired",
+				RandomTestUtil.randomString() + "@liferay.com"
+			).put(
+				"listTypeEntryKeyRequired", "listTypeEntryKey1"
+			).build();
+
+		ObjectEntry headObjectEntry = _addObjectEntry(values);
+
+		ObjectEntry draftObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(), values,
+				ServiceContextTestUtil.getServiceContext());
+
+		_assertFetchObjectEntry(headObjectEntry, headObjectEntry);
+
+		Long previewId = PreviewableResolverUtil.addPreviewableMap(
+			HashMapBuilder.<Class<?>, Map<Serializable, Object>>put(
+				ObjectEntry.class,
+				HashMapBuilder.<Serializable, Object>put(
+					headObjectEntry.getObjectEntryId(),
+					draftObjectEntry.getObjectEntryId()
+				).build()
+			).build());
+
+		try (SafeCloseable safeCloseable =
+				PreviewableResolverUtil.setPreviewIdWithSafeCloseable(
+					previewId)) {
+
+			_assertFetchObjectEntry(draftObjectEntry, headObjectEntry);
+		}
+		finally {
+			PreviewableResolverUtil.removePreviewableMap(previewId);
+		}
+
+		_objectEntryLocalService.deleteObjectEntry(headObjectEntry);
 	}
 
 	@Test
@@ -5628,7 +5980,8 @@ public class ObjectEntryLocalServiceTest {
 				getExtensionDynamicObjectDefinitionTableValues(
 					objectDefinition, user.getUserId());
 
-		Assert.assertNull(extensionValues.get("localizedTextField"));
+		Assert.assertEquals(
+			StringPool.BLANK, extensionValues.get("localizedTextField"));
 		Assert.assertEquals(0L, extensionValues.get("longField"));
 		Assert.assertEquals(StringPool.BLANK, extensionValues.get("textField"));
 
@@ -5795,6 +6148,47 @@ public class ObjectEntryLocalServiceTest {
 			_objectEntryLocalService.getIndexedValues(objectEntry);
 
 		Assert.assertEquals(value, indexedValues.get(objectFieldName));
+
+		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
+	}
+
+	@Test
+	public void testGetIndexedValuesWithLocalizedObjectFields()
+		throws Exception {
+
+		ObjectDefinition objectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				Arrays.asList(
+					new TextObjectFieldBuilder(
+					).indexed(
+						true
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).localized(
+						true
+					).name(
+						"indexedLocalizedText"
+					).build(),
+					new TextObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).localized(
+						true
+					).name(
+						"localizedText"
+					).build()));
+
+		ObjectEntry objectEntry = _addObjectEntry(
+			objectDefinition, Collections.emptyMap(),
+			ServiceContextTestUtil.getServiceContext());
+
+		Map<String, Serializable> indexedValues =
+			_objectEntryLocalService.getIndexedValues(objectEntry);
+
+		Assert.assertEquals(
+			StringPool.BLANK, indexedValues.get("indexedLocalizedText"));
+		Assert.assertFalse(indexedValues.containsKey("localizedText"));
+		Assert.assertFalse(indexedValues.containsKey("localizedText_i18n"));
 
 		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
 	}
@@ -6101,10 +6495,6 @@ public class ObjectEntryLocalServiceTest {
 						TestPropsValues.getCompanyId(),
 						exportImportConfigurationId);
 
-			Assert.assertEquals(
-				exportImportReportEntries.toString(), 1,
-				exportImportReportEntries.size());
-
 			ExportImportReportEntry exportImportReportEntry =
 				exportImportReportEntries.get(0);
 
@@ -6129,6 +6519,10 @@ public class ObjectEntryLocalServiceTest {
 				ExportImportReportEntryConstants.STATUS_UNRESOLVED,
 				exportImportReportEntry.getStatus());
 
+			Assert.assertEquals(
+				exportImportReportEntries.toString(), 1,
+				exportImportReportEntries.size());
+
 			ExportImportThreadLocal.setPortletImportInProcess(false);
 
 			objectEntry = _objectEntryLocalService.updateObjectEntry(
@@ -6140,6 +6534,81 @@ public class ObjectEntryLocalServiceTest {
 			Assert.assertEquals(
 				WorkflowConstants.STATUS_APPROVED, objectEntry.getStatus());
 		}
+	}
+
+	@Test
+	public void testGetPrimaryKeys() throws Exception {
+		ObjectField objectField = ObjectFieldUtil.createObjectField(
+			ObjectFieldConstants.BUSINESS_TYPE_TEXT,
+			ObjectFieldConstants.DB_TYPE_STRING, RandomTestUtil.randomString(),
+			"a" + RandomTestUtil.randomString());
+
+		ObjectDefinition objectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				Collections.singletonList(objectField),
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		ObjectField extensionObjectField = _addCustomObjectField(
+			new TextObjectFieldBuilder(
+			).labelMap(
+				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString())
+			).name(
+				"a" + RandomTestUtil.randomString()
+			).objectDefinitionId(
+				objectDefinition.getObjectDefinitionId()
+			).build());
+
+		String extensionValue1 = "a" + RandomTestUtil.randomString();
+
+		ObjectEntry objectEntry1 = _addObjectEntry(
+			0, objectDefinition,
+			HashMapBuilder.<String, Serializable>put(
+				extensionObjectField.getName(), extensionValue1
+			).put(
+				objectField.getName(), "a" + RandomTestUtil.randomString()
+			).build(),
+			ServiceContextTestUtil.getServiceContext());
+
+		String extensionValue2 = "b" + RandomTestUtil.randomString();
+
+		ObjectEntry objectEntry2 = _addObjectEntry(
+			0, objectDefinition,
+			HashMapBuilder.<String, Serializable>put(
+				extensionObjectField.getName(), extensionValue2
+			).put(
+				objectField.getName(), "b" + RandomTestUtil.randomString()
+			).build(),
+			ServiceContextTestUtil.getServiceContext());
+
+		Column<?, String> extensionColumn =
+			(Column<?, String>)_objectFieldLocalService.getColumn(
+				objectDefinition.getObjectDefinitionId(),
+				extensionObjectField.getName());
+
+		Predicate predicate = extensionColumn.in(
+			new String[] {extensionValue1, extensionValue2});
+
+		Assert.assertEquals(
+			Arrays.asList(
+				objectEntry2.getObjectEntryId(),
+				objectEntry1.getObjectEntryId()),
+			_getPrimaryKeys(
+				objectDefinition, predicate,
+				new Sort[] {
+					new Sort(
+						extensionObjectField.getName(), Sort.STRING_TYPE, true)
+				}));
+		Assert.assertEquals(
+			Arrays.asList(
+				objectEntry1.getObjectEntryId(),
+				objectEntry2.getObjectEntryId()),
+			_getPrimaryKeys(
+				objectDefinition, predicate,
+				new Sort[] {
+					new Sort(objectField.getName(), Sort.STRING_TYPE, false)
+				}));
+
+		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
 	}
 
 	@Test
@@ -6449,6 +6918,45 @@ public class ObjectEntryLocalServiceTest {
 	}
 
 	@Test
+	public void testGetSystemModelAttributes() throws Exception {
+
+		// Localized value from the DTO
+
+		CommerceCatalog commerceCatalog = CPTestUtil.getSystemCommerceCatalog(
+			TestPropsValues.getCompanyId());
+
+		CPDefinition cpDefinition = CPTestUtil.addCPDefinition(
+			commerceCatalog.getGroupId());
+
+		Map<String, Object> systemModelAttributes =
+			_objectEntryLocalService.getSystemModelAttributes(
+				_objectDefinitionLocalService.fetchObjectDefinitionByClassName(
+					TestPropsValues.getCompanyId(),
+					CPDefinition.class.getName()),
+				cpDefinition.getCProductId());
+
+		Assert.assertEquals(
+			cpDefinition.getName(), systemModelAttributes.get("name"));
+
+		_cpDefinitionLocalService.deleteCPDefinition(cpDefinition);
+
+		// Unlocalized values from the DTO and the model
+
+		User user = UserTestUtil.addUser();
+
+		systemModelAttributes =
+			_objectEntryLocalService.getSystemModelAttributes(
+				_objectDefinitionLocalService.fetchObjectDefinitionByClassName(
+					TestPropsValues.getCompanyId(), User.class.getName()),
+				user.getUserId());
+
+		Assert.assertEquals(
+			user.getFullName(), systemModelAttributes.get("name"));
+		Assert.assertEquals(
+			user.getStatus(), systemModelAttributes.get("status"));
+	}
+
+	@Test
 	public void testGetTitleValue() throws Exception {
 
 		// Modifiable custom object definition
@@ -6634,9 +7142,9 @@ public class ObjectEntryLocalServiceTest {
 			_objectDefinition.getObjectDefinitionId(), null, null,
 			QueryUtil.ALL_POS, QueryUtil.ALL_POS, sorts);
 
-		Assert.assertEquals(valuesList.toString(), 1, valuesList.size());
-
 		_assertObjectEntryValues(24, values3, valuesList.get(0));
+
+		Assert.assertEquals(valuesList.toString(), 1, valuesList.size());
 
 		PermissionThreadLocal.setPermissionChecker(originalPermissionChecker);
 		PrincipalThreadLocal.setName(originalName);
@@ -6658,10 +7166,10 @@ public class ObjectEntryLocalServiceTest {
 			_objectDefinition.getObjectDefinitionId(), predicate, null,
 			QueryUtil.ALL_POS, QueryUtil.ALL_POS, sorts);
 
-		Assert.assertEquals(valuesList.toString(), 2, valuesList.size());
-
 		_assertObjectEntryValues(24, values1, valuesList.get(0));
 		_assertObjectEntryValues(24, values3, valuesList.get(1));
+
+		Assert.assertEquals(valuesList.toString(), 2, valuesList.size());
 
 		// Predicate and search
 
@@ -6672,9 +7180,9 @@ public class ObjectEntryLocalServiceTest {
 			_objectDefinition.getObjectDefinitionId(), predicate, search,
 			QueryUtil.ALL_POS, QueryUtil.ALL_POS, sorts);
 
-		Assert.assertEquals(valuesList.toString(), 1, valuesList.size());
-
 		_assertObjectEntryValues(24, values3, valuesList.get(0));
+
+		Assert.assertEquals(valuesList.toString(), 1, valuesList.size());
 
 		valuesList = _objectEntryLocalService.getValuesList(
 			0, TestPropsValues.getCompanyId(), TestPropsValues.getUserId(),
@@ -6682,9 +7190,9 @@ public class ObjectEntryLocalServiceTest {
 			StringUtil.toLowerCase(search), QueryUtil.ALL_POS,
 			QueryUtil.ALL_POS, sorts);
 
-		Assert.assertEquals(valuesList.toString(), 1, valuesList.size());
-
 		_assertObjectEntryValues(24, values3, valuesList.get(0));
+
+		Assert.assertEquals(valuesList.toString(), 1, valuesList.size());
 
 		valuesList = _objectEntryLocalService.getValuesList(
 			0, TestPropsValues.getCompanyId(), TestPropsValues.getUserId(),
@@ -6692,9 +7200,9 @@ public class ObjectEntryLocalServiceTest {
 			StringUtil.toUpperCase(search), QueryUtil.ALL_POS,
 			QueryUtil.ALL_POS, sorts);
 
-		Assert.assertEquals(valuesList.toString(), 1, valuesList.size());
-
 		_assertObjectEntryValues(24, values3, valuesList.get(0));
+
+		Assert.assertEquals(valuesList.toString(), 1, valuesList.size());
 
 		valuesList = _objectEntryLocalService.getValuesList(
 			0, TestPropsValues.getCompanyId(), TestPropsValues.getUserId(),
@@ -6715,9 +7223,9 @@ public class ObjectEntryLocalServiceTest {
 			_objectDefinition.getObjectDefinitionId(), predicate, null,
 			QueryUtil.ALL_POS, QueryUtil.ALL_POS, sorts);
 
-		Assert.assertEquals(valuesList.toString(), 1, valuesList.size());
-
 		_assertObjectEntryValues(24, values3, valuesList.get(0));
+
+		Assert.assertEquals(valuesList.toString(), 1, valuesList.size());
 
 		PermissionThreadLocal.setPermissionChecker(originalPermissionChecker);
 		PrincipalThreadLocal.setName(originalName);
@@ -6733,14 +7241,14 @@ public class ObjectEntryLocalServiceTest {
 			_objectDefinition.getObjectDefinitionId(), null, null,
 			QueryUtil.ALL_POS, QueryUtil.ALL_POS, sorts);
 
-		Assert.assertEquals(valuesList.toString(), 3, valuesList.size());
-
 		_assertObjectEntryValues(
 			24, values1, valuesList.get(0), selectedObjectFieldNames);
 		_assertObjectEntryValues(
 			24, values2, valuesList.get(1), selectedObjectFieldNames);
 		_assertObjectEntryValues(
 			24, values3, valuesList.get(2), selectedObjectFieldNames);
+
+		Assert.assertEquals(valuesList.toString(), 3, valuesList.size());
 	}
 
 	@Test
@@ -6974,6 +7482,268 @@ public class ObjectEntryLocalServiceTest {
 		GroupTestUtil.deleteGroup(irrelevantGroup);
 	}
 
+	@FeatureFlag("LPD-116183")
+	@Test
+	public void testGetValuesListCountWithObjectDefinitionTree()
+		throws Exception {
+
+		TreeTestUtil.createObjectDefinitionTree(
+			_objectDefinitionLocalService, _objectRelationshipLocalService,
+			true,
+			LinkedHashMapBuilder.put(
+				"A", new String[] {"AA"}
+			).put(
+				"AA", new String[0]
+			).build());
+
+		try {
+			ObjectDefinition objectDefinitionA =
+				_objectDefinitionLocalService.getObjectDefinition(
+					TestPropsValues.getCompanyId(), "C_A");
+
+			objectDefinitionA = _updateEnableObjectEntryDraft(
+				objectDefinitionA);
+			objectDefinitionA = _updateEnableObjectEntryVersioning(
+				objectDefinitionA);
+
+			TreeTestUtil.createObjectEntryTree(
+				"1", _objectDefinitionLocalService, _objectEntryLocalService,
+				_objectFieldLocalService, _objectRelationshipLocalService,
+				objectDefinitionA.getObjectDefinitionId());
+
+			ObjectDefinition objectDefinitionAA =
+				_objectDefinitionLocalService.getObjectDefinition(
+					TestPropsValues.getCompanyId(), "C_AA");
+
+			ObjectEntry objectEntryAA1 =
+				_objectEntryLocalService.getObjectEntry(
+					"AA1", ObjectDefinitionConstants.GROUP_ID_DEFAULT,
+					objectDefinitionAA.getObjectDefinitionId());
+
+			ServiceContext serviceContext =
+				ServiceContextTestUtil.getServiceContext();
+
+			serviceContext.setWorkflowAction(
+				WorkflowConstants.ACTION_SAVE_DRAFT);
+
+			_objectEntryLocalService.partialUpdateObjectEntry(
+				TestPropsValues.getUserId(), objectEntryAA1.getObjectEntryId(),
+				objectEntryAA1.getObjectEntryFolderId(), Collections.emptyMap(),
+				serviceContext);
+
+			_assertObjectEntryStatus(
+				WorkflowConstants.STATUS_DRAFT, objectEntryAA1);
+			Assert.assertNotNull(
+				_objectEntryLocalService.fetchObjectEntryByHeadObjectEntryId(
+					objectEntryAA1.getObjectEntryId()));
+
+			ObjectEntry objectEntryAA2 = _addObjectEntry(
+				objectDefinitionAA, Collections.emptyMap(),
+				ServiceContextTestUtil.getServiceContext());
+
+			Assert.assertEquals(
+				Arrays.asList(objectEntryAA2.getObjectEntryId()),
+				_getPrimaryKeys(objectDefinitionAA, null, null));
+
+			Assert.assertEquals(
+				1, _getValuesListCount(objectDefinitionAA, null));
+		}
+		finally {
+			TreeTestUtil.deleteObjectDefinitionHierarchy(
+				_objectDefinitionLocalService, new String[] {"C_A", "C_AA"},
+				_objectEntryLocalService, _objectRelationshipLocalService);
+		}
+	}
+
+	@Test
+	public void testGetValuesListCountWithObjectEntryInTrash()
+		throws Exception {
+
+		ObjectDefinition objectDefinition2 =
+			ObjectDefinitionTestUtil.publishObjectDefinition();
+
+		PermissionChecker originalPermissionChecker =
+			PermissionThreadLocal.getPermissionChecker();
+
+		try {
+			ObjectEntry objectEntry2 = _addObjectEntry(
+				0, objectDefinition2.getObjectDefinitionId(),
+				Collections.emptyMap());
+			ObjectEntry objectEntry3 = _addObjectEntry(
+				0, objectDefinition2.getObjectDefinitionId(),
+				Collections.emptyMap());
+			ObjectEntry objectEntry4 = _addObjectEntry(
+				0, objectDefinition2.getObjectDefinitionId(),
+				Collections.emptyMap());
+
+			_objectEntryLocalService.moveObjectEntryToTrash(
+				TestPropsValues.getUserId(), objectEntry3,
+				ServiceContextTestUtil.getServiceContext());
+
+			_assertPrimaryKeysAndValuesListCount(
+				Arrays.asList(objectEntry2, objectEntry4), objectDefinition2,
+				null);
+
+			User user = UserTestUtil.addUser();
+
+			_addViewRoleUser(
+				objectDefinition2, Arrays.asList(objectEntry3, objectEntry4),
+				user);
+
+			PermissionThreadLocal.setPermissionChecker(
+				PermissionCheckerFactoryUtil.create(user));
+
+			_assertPrimaryKeysAndValuesListCount(
+				Arrays.asList(objectEntry4), objectDefinition2, null);
+		}
+		finally {
+			PermissionThreadLocal.setPermissionChecker(
+				originalPermissionChecker);
+
+			_objectDefinitionLocalService.deleteObjectDefinition(
+				objectDefinition2);
+		}
+	}
+
+	@Test
+	public void testGetValuesListCountWithObjectEntryVersioning()
+		throws Exception {
+
+		ObjectField objectField = ObjectFieldUtil.createObjectField(
+			ObjectFieldConstants.BUSINESS_TYPE_TEXT,
+			ObjectFieldConstants.DB_TYPE_STRING, RandomTestUtil.randomString(),
+			"a" + RandomTestUtil.randomString());
+
+		ObjectDefinition objectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				true, false, true, Collections.singletonList(objectField),
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		try {
+			ObjectEntry objectEntry = _addObjectEntry(
+				objectDefinition,
+				HashMapBuilder.<String, Serializable>put(
+					objectField.getName(), RandomTestUtil.randomString()
+				).build(),
+				ServiceContextTestUtil.getServiceContext());
+
+			ServiceContext serviceContext =
+				ServiceContextTestUtil.getServiceContext();
+
+			serviceContext.setWorkflowAction(
+				WorkflowConstants.ACTION_SAVE_DRAFT);
+
+			_objectEntryLocalService.updateObjectEntry(
+				TestPropsValues.getUserId(), objectEntry.getObjectEntryId(),
+				objectEntry.getObjectEntryFolderId(),
+				HashMapBuilder.<String, Serializable>put(
+					objectField.getName(), RandomTestUtil.randomString()
+				).build(),
+				serviceContext);
+
+			Assert.assertEquals(
+				Arrays.asList(objectEntry.getObjectEntryId()),
+				_getPrimaryKeys(objectDefinition, null, null));
+			Assert.assertEquals(1, _getValuesListCount(objectDefinition, null));
+		}
+		finally {
+			_objectDefinitionLocalService.deleteObjectDefinition(
+				objectDefinition);
+		}
+	}
+
+	@Test
+	public void testGetValuesWithEncryptedObjectField() throws Exception {
+		String key = EncryptedObjectFieldTestUtil.generateKey("AES");
+
+		EncryptedObjectFieldTestUtil.withEncryptedObjectFieldProperties(
+			"AES", true, key,
+			() -> {
+				ObjectField objectField = _addCustomObjectField(
+					new EncryptedObjectFieldBuilder(
+					).labelMap(
+						LocalizedMapUtil.getLocalizedMap(
+							RandomTestUtil.randomString())
+					).name(
+						"encrypted"
+					).objectDefinitionId(
+						_objectDefinition.getObjectDefinitionId()
+					).build());
+
+				String emailAddress = _getRandomEmailAddress();
+
+				ObjectEntry objectEntry = _addObjectEntry(
+					HashMapBuilder.<String, Serializable>put(
+						"emailAddressRequired", emailAddress
+					).put(
+						"encrypted", RandomTestUtil.randomString()
+					).put(
+						"listTypeEntryKeyRequired", "listTypeEntryKey1"
+					).build());
+
+				SecretKeySpec secretKeySpec = new SecretKeySpec(
+					Base64.decode(key), "AES");
+				String value = RandomTestUtil.randomString();
+
+				_testGetValuesWithEncryptedObjectField(
+					value, objectEntry, objectField,
+					_encryptor.encrypt(secretKeySpec, value));
+				_testGetValuesWithEncryptedObjectField(
+					value, objectEntry, objectField,
+					_encryptor.encryptAuthenticated(secretKeySpec, value));
+
+				_setEncryptedValue(
+					objectEntry, objectField,
+					"${aesGcm:v1:" + RandomTestUtil.randomString() +
+						StringPool.CLOSE_CURLY_BRACE);
+
+				objectEntry = _objectEntryLocalService.getObjectEntry(
+					objectEntry.getObjectEntryId());
+
+				try (LogCapture logCapture =
+						LoggerTestUtil.configureLog4JLogger(
+							"com.liferay.object.service.impl." +
+								"ObjectEntryLocalServiceImpl",
+							LoggerTestUtil.WARN)) {
+
+					_assertUnreadableEncryptedValue(
+						emailAddress,
+						_objectEntryLocalService.getValues(
+							objectEntry.getObjectEntryId()));
+					_assertUnreadableEncryptedValue(
+						emailAddress, objectEntry.getValues());
+
+					List<ObjectEntry> objectEntries = Collections.singletonList(
+						_objectEntryLocalService.getObjectEntry(
+							objectEntry.getObjectEntryId()));
+
+					_objectEntryLocalService.loadValues(
+						_objectDefinitionLocalService.getObjectDefinition(
+							_objectDefinition.getObjectDefinitionId()),
+						objectEntries);
+
+					ObjectEntry loadedObjectEntry = objectEntries.get(0);
+
+					_assertUnreadableEncryptedValue(
+						emailAddress, loadedObjectEntry.getValues());
+
+					List<LogEntry> logEntries = logCapture.getLogEntries();
+
+					LogEntry logEntry = logEntries.get(0);
+
+					Assert.assertEquals(
+						"Unable to decrypt object field \"encrypted\" of " +
+							"object entry " + objectEntry.getObjectEntryId(),
+						logEntry.getMessage());
+
+					Assert.assertEquals(
+						logEntries.toString(), 3, logEntries.size());
+				}
+
+				_objectFieldLocalService.deleteObjectField(objectField);
+			});
+	}
+
 	@Test
 	public void testGetValuesWithFirstExtensionTableAggregationObjectField()
 		throws Exception {
@@ -7053,6 +7823,131 @@ public class ObjectEntryLocalServiceTest {
 			_objectDefinitionLocalService.deleteObjectDefinition(
 				objectDefinition2);
 		}
+	}
+
+	@Test
+	public void testGetValuesWithLocalizedBooleanDateAndIntegerObjectFields()
+		throws Exception {
+
+		ObjectDefinition objectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				Arrays.asList(
+					new BooleanObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).name(
+						"booleanField"
+					).build(),
+					new DateObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).name(
+						"dateField"
+					).build(),
+					new IntegerObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).name(
+						"integerField"
+					).build(),
+					new BooleanObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).localized(
+						true
+					).name(
+						"localizedBooleanField"
+					).build(),
+					new DateObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).localized(
+						true
+					).name(
+						"localizedDateField"
+					).build(),
+					new IntegerObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).localized(
+						true
+					).name(
+						"localizedIntegerField"
+					).build()));
+
+		ObjectEntry objectEntry = _addObjectEntry(
+			objectDefinition, Collections.emptyMap(),
+			ServiceContextTestUtil.getServiceContext());
+
+		Map<String, Serializable> values = objectEntry.getValues();
+
+		Assert.assertEquals(
+			values.get("booleanField"), values.get("localizedBooleanField"));
+		Assert.assertEquals(
+			values.get("dateField"), values.get("localizedDateField"));
+		Assert.assertEquals(
+			values.get("integerField"), values.get("localizedIntegerField"));
+
+		values = _objectEntryLocalService.getValues(objectEntry);
+
+		Assert.assertEquals(
+			values.get("booleanField"), values.get("localizedBooleanField"));
+		Assert.assertEquals(
+			values.get("dateField"), values.get("localizedDateField"));
+		Assert.assertEquals(
+			values.get("integerField"), values.get("localizedIntegerField"));
+
+		_assertLoadValues(objectDefinition, objectEntry);
+
+		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
+	}
+
+	@Test
+	public void testGetValuesWithLocalizedLocationObjectField()
+		throws Exception {
+
+		ObjectDefinition objectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				Arrays.asList(
+					new LocationObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).localized(
+						true
+					).name(
+						"localizedLocation"
+					).build(),
+					new LocationObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).name(
+						"location"
+					).build()));
+
+		ObjectEntry objectEntry = _addObjectEntry(
+			objectDefinition, Collections.emptyMap(),
+			ServiceContextTestUtil.getServiceContext());
+
+		Map<String, Serializable> values = _objectEntryLocalService.getValues(
+			objectEntry);
+
+		Assert.assertEquals(
+			values.get("location"), values.get("localizedLocation"));
+		Assert.assertEquals(
+			Collections.emptyMap(), values.get("localizedLocation_i18n"));
+
+		Map<String, Serializable> objectEntryValues = objectEntry.getValues();
+
+		Assert.assertEquals(
+			values.get("localizedLocation"),
+			objectEntryValues.get("localizedLocation"));
+		Assert.assertEquals(
+			values.get("localizedLocation_i18n"),
+			objectEntryValues.get("localizedLocation_i18n"));
+
+		_assertLoadValues(objectDefinition, objectEntry);
+
+		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
 	}
 
 	@Test
@@ -7348,6 +8243,59 @@ public class ObjectEntryLocalServiceTest {
 	}
 
 	@Test
+	public void testMoveObjectEntry() throws Exception {
+		ObjectEntry objectEntry = _addObjectEntry(
+			0, _irrelevantObjectDefinition.getObjectDefinitionId(),
+			Collections.emptyMap());
+
+		ObjectEntryFolder objectEntryFolder1 =
+			ObjectEntryFolderTestUtil.addObjectEntryFolder(
+				TestPropsValues.getGroupId());
+
+		AssertUtils.assertFailure(
+			ObjectEntryGroupIdException.InvalidGroupIdForScope.class,
+			StringBundler.concat(
+				"Group ID ", TestPropsValues.getGroupId(),
+				" is not valid for scope \"",
+				ObjectDefinitionConstants.SCOPE_COMPANY, "\""),
+			() -> _objectEntryLocalService.moveObjectEntry(
+				TestPropsValues.getUserId(), objectEntry.getObjectEntryId(),
+				objectEntryFolder1.getObjectEntryFolderId(),
+				objectEntry.getValues(),
+				ServiceContextTestUtil.getServiceContext()));
+
+		Group group = GroupTestUtil.addGroup();
+
+		ObjectEntryFolder objectEntryFolder2 =
+			ObjectEntryFolderTestUtil.addObjectEntryFolder(group.getGroupId());
+
+		ObjectEntry siteObjectEntry = ObjectEntryTestUtil.addObjectEntry(
+			group.getGroupId(), _siteObjectDefinition.getObjectDefinitionId(),
+			objectEntryFolder2.getObjectEntryFolderId(),
+			Collections.emptyMap());
+
+		ObjectEntryFolder parentObjectEntryFolder =
+			ObjectEntryFolderTestUtil.addObjectEntryFolder(group.getGroupId());
+
+		ObjectEntryFolder objectEntryFolder3 =
+			ObjectEntryFolderTestUtil.addObjectEntryFolder(
+				group.getGroupId(),
+				parentObjectEntryFolder.getObjectEntryFolderId());
+
+		_objectEntryLocalService.moveObjectEntry(
+			TestPropsValues.getUserId(), siteObjectEntry.getObjectEntryId(),
+			objectEntryFolder3.getObjectEntryFolderId(),
+			siteObjectEntry.getValues(),
+			ServiceContextTestUtil.getServiceContext());
+
+		siteObjectEntry = _objectEntryLocalService.getObjectEntry(
+			siteObjectEntry.getObjectEntryId());
+
+		Assert.assertEquals(
+			objectEntryFolder3.getTreePath(), siteObjectEntry.getTreePath());
+	}
+
+	@Test
 	public void testMoveObjectEntryToTrashWithComments() throws Exception {
 		Group group = GroupTestUtil.addGroup();
 
@@ -7364,6 +8312,33 @@ public class ObjectEntryLocalServiceTest {
 			ServiceContextTestUtil.getServiceContext());
 
 		_assertCommentsCount(0, _siteObjectDefinition, objectEntry);
+	}
+
+	@FeatureFlag("LPD-72278")
+	@Test
+	public void testMoveObjectEntryToTrashWithDraftObjectEntry()
+		throws Exception {
+
+		_siteObjectDefinition = _updateEnableObjectEntryDraft(
+			_siteObjectDefinition);
+		_siteObjectDefinition = _updateEnableObjectEntryVersioning(
+			_siteObjectDefinition);
+
+		Group group = GroupTestUtil.addGroup();
+
+		ObjectEntry objectEntry = _addObjectEntry(
+			group.getGroupId(), _siteObjectDefinition.getObjectDefinitionId(),
+			Collections.emptyMap());
+
+		AssertUtils.assertFailure(
+			TrashEntryException.class, null,
+			() -> _objectEntryLocalService.moveObjectEntryToTrash(
+				TestPropsValues.getUserId(),
+				_objectEntryLocalService.addDraftObjectEntry(
+					TestPropsValues.getUserId(), objectEntry.getObjectEntryId(),
+					RandomTestUtil.randomInt(), Collections.emptyMap(),
+					ServiceContextTestUtil.getServiceContext()),
+				ServiceContextTestUtil.getServiceContext()));
 	}
 
 	@Test
@@ -7911,6 +8886,80 @@ public class ObjectEntryLocalServiceTest {
 			() -> _dlAppLocalService.getFileEntry(persistedFileEntryId));
 	}
 
+	@FeatureFlag("LPD-72278")
+	@Test
+	public void testPublishDraftObjectEntry() throws Exception {
+		_objectDefinition = _updateEnableObjectEntryDraft(_objectDefinition);
+		_objectDefinition = _updateEnableObjectEntryVersioning(
+			_objectDefinition);
+
+		ObjectEntry headObjectEntry = _addObjectEntry(
+			HashMapBuilder.<String, Serializable>put(
+				"emailAddressRequired",
+				RandomTestUtil.randomString() + "@liferay.com"
+			).put(
+				"firstName", RandomTestUtil.randomString()
+			).put(
+				"listTypeEntryKeyRequired", "listTypeEntryKey1"
+			).build());
+
+		AssertUtils.assertFailure(
+			NoSuchObjectEntryException.class,
+			StringBundler.concat(
+				"No ObjectEntry exists with the key {objectEntryId=",
+				headObjectEntry.getObjectEntryId(), ", type=",
+				ObjectEntryConstants.TYPE_DRAFT, "}"),
+			() -> _objectEntryLocalService.publishDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				ServiceContextTestUtil.getServiceContext()));
+
+		String firstName1 = RandomTestUtil.randomString();
+
+		ObjectEntry draftObjectEntry1 =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(),
+				HashMapBuilder.<String, Serializable>putAll(
+					headObjectEntry.getValues()
+				).put(
+					"firstName", firstName1
+				).build(),
+				ServiceContextTestUtil.getServiceContext());
+
+		String firstName2 = RandomTestUtil.randomString();
+
+		ObjectEntry draftObjectEntry2 =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(),
+				HashMapBuilder.<String, Serializable>putAll(
+					headObjectEntry.getValues()
+				).put(
+					"firstName", firstName2
+				).build(),
+				ServiceContextTestUtil.getServiceContext());
+
+		_assertPublishedObjectEntry(
+			draftObjectEntry1, firstName1,
+			_objectEntryLocalService.publishDraftObjectEntry(
+				TestPropsValues.getUserId(),
+				draftObjectEntry1.getObjectEntryId(),
+				ServiceContextTestUtil.getServiceContext()));
+		_assertPublishedObjectEntry(
+			draftObjectEntry2, firstName2,
+			_objectEntryLocalService.publishDraftObjectEntry(
+				TestPropsValues.getUserId(),
+				draftObjectEntry2.getObjectEntryId(),
+				ServiceContextTestUtil.getServiceContext()));
+
+		_testPublishDraftObjectEntryWithAssetCategory();
+		_testPublishDraftObjectEntryWithAssetTag();
+		_testPublishDraftObjectEntryWithAttachmentObjectField();
+		_testPublishDraftObjectEntryWithObjectEntryAsDraft();
+		_testPublishDraftObjectEntryWithTrashedObjectEntry();
+		_testPublishDraftObjectEntryWithWorkflow();
+	}
+
 	@Test
 	public void testRestoreObjectEntryFromTrashWithComments() throws Exception {
 		Group group = GroupTestUtil.addGroup();
@@ -7988,6 +9037,30 @@ public class ObjectEntryLocalServiceTest {
 		Assert.assertEquals(
 			objectEntryFolder.getObjectEntryFolderId(),
 			objectEntry.getObjectEntryFolderId());
+
+		objectEntry = _objectEntryLocalService.moveObjectEntryToTrash(
+			TestPropsValues.getUserId(), objectEntry,
+			ServiceContextTestUtil.getServiceContext());
+
+		ObjectEntryFolder parentObjectEntryFolder =
+			ObjectEntryFolderTestUtil.addObjectEntryFolder(group.getGroupId());
+
+		objectEntryFolder =
+			_objectEntryFolderLocalService.moveObjectEntryFolder(
+				TestPropsValues.getUserId(),
+				objectEntryFolder.getObjectEntryFolderId(),
+				parentObjectEntryFolder.getObjectEntryFolderId(), false,
+				ServiceContextTestUtil.getServiceContext());
+
+		objectEntry = _objectEntryLocalService.restoreObjectEntryFromTrash(
+			TestPropsValues.getUserId(), objectEntry,
+			ServiceContextTestUtil.getServiceContext());
+
+		Assert.assertEquals(
+			objectEntryFolder.getObjectEntryFolderId(),
+			objectEntry.getObjectEntryFolderId());
+		Assert.assertEquals(
+			objectEntryFolder.getTreePath(), objectEntry.getTreePath());
 
 		objectEntry = _objectEntryLocalService.moveObjectEntryToTrash(
 			TestPropsValues.getUserId(), objectEntry,
@@ -8515,6 +9588,9 @@ public class ObjectEntryLocalServiceTest {
 			objectValidationRule);
 	}
 
+	@FeatureFlags(
+		featureFlags = {@FeatureFlag("LPD-116183"), @FeatureFlag("LPD-72278")}
+	)
 	@Test
 	@TestInfo("LPD-53245")
 	public void testUpdateObjectEntry() throws Exception {
@@ -8905,7 +9981,10 @@ public class ObjectEntryLocalServiceTest {
 				ServiceContextTestUtil.getServiceContext()));
 
 		_testUpdateObjectEntryExternalReferenceCode();
+		_testUpdateObjectEntryObjectEntryFolder();
 		_testUpdateObjectEntryObjectStateTransitions();
+		_testUpdateObjectEntryWithDraftObjectEntry();
+		_testUpdateObjectEntryWithHierarchy();
 		_testUpdateObjectEntryWithObjectRelationship();
 	}
 
@@ -9197,7 +10276,7 @@ public class ObjectEntryLocalServiceTest {
 				0, objectDefinition1.getObjectDefinitionId(),
 				Collections.emptyMap());
 
-			_assertExtensionTableInsertSQLs(0, logCapture, objectDefinition1);
+			_assertExtensionTableInsertSQLs(1, logCapture, objectDefinition1);
 
 			ObjectField textObjectField = _addCustomObjectField(
 				new TextObjectFieldBuilder(
@@ -9245,7 +10324,7 @@ public class ObjectEntryLocalServiceTest {
 				).build(),
 				ServiceContextTestUtil.getServiceContext());
 
-			_assertExtensionTableInsertSQLs(0, logCapture, objectDefinition1);
+			_assertExtensionTableInsertSQLs(1, logCapture, objectDefinition1);
 
 			Assert.assertEquals(
 				value,
@@ -9377,6 +10456,53 @@ public class ObjectEntryLocalServiceTest {
 			_objectValidationRuleLocalService.deleteObjectValidationRule(
 				objectValidationRule);
 		}
+	}
+
+	@Test
+	public void testUpdateObjectEntryWithLocalizedTextObjectField()
+		throws Exception {
+
+		ObjectDefinition objectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				Collections.singletonList(
+					new TextObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).localized(
+						true
+					).name(
+						"localizedText"
+					).build()));
+
+		ObjectEntry objectEntry = _addObjectEntry(
+			objectDefinition, Collections.emptyMap(),
+			ServiceContextTestUtil.getServiceContext());
+
+		objectEntry = _objectEntryLocalService.updateObjectEntry(
+			TestPropsValues.getUserId(), objectEntry.getObjectEntryId(),
+			objectEntry.getObjectEntryFolderId(), Collections.emptyMap(),
+			ServiceContextTestUtil.getServiceContext());
+
+		Map<String, Serializable> values = objectEntry.getValues();
+
+		Assert.assertEquals(StringPool.BLANK, values.get("localizedText"));
+		Assert.assertEquals(
+			Collections.emptyMap(), values.get("localizedText_i18n"));
+
+		_assertLoadValues(objectDefinition, objectEntry);
+
+		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
+	}
+
+	@FeatureFlags(
+		featureFlags = {@FeatureFlag("LPD-108620"), @FeatureFlag("LPD-72278")}
+	)
+	@Test
+	public void testUpdateObjectEntryWithOneToOneObjectRelationship()
+		throws Exception {
+
+		_testUpdateObjectEntryWithOneToOneObjectRelationship(false);
+		_testUpdateObjectEntryWithOneToOneObjectRelationship(true);
 	}
 
 	@Test
@@ -10133,6 +11259,13 @@ public class ObjectEntryLocalServiceTest {
 			WorkflowConstants.STATUS_EXPIRED, objectEntryAA.getStatus());
 		Assert.assertTrue(
 			DateUtil.equals(expirationDate, objectEntryAA.getExpirationDate()));
+
+		TreeTestUtil.deleteObjectDefinitionHierarchy(
+			_objectDefinitionLocalService,
+			new String[] {
+				objectDefinitionA.getName(), objectDefinitionAA.getName()
+			},
+			_objectEntryLocalService, _objectRelationshipLocalService);
 	}
 
 	@Test
@@ -10328,6 +11461,66 @@ public class ObjectEntryLocalServiceTest {
 			_objectValidationRuleLocalService.deleteObjectValidationRule(
 				objectValidationRule);
 		}
+	}
+
+	@FeatureFlag("LPD-108620")
+	@Test
+	public void testUpdateUserSystemObjectWithOneToOneObjectRelationship()
+		throws Exception {
+
+		ObjectDefinition userSystemObjectDefinition =
+			_objectDefinitionLocalService.fetchObjectDefinitionByClassName(
+				TestPropsValues.getCompanyId(), User.class.getName());
+
+		ObjectRelationship objectRelationship =
+			ObjectRelationshipTestUtil.addObjectRelationship(
+				_objectRelationshipLocalService,
+				ObjectDefinitionTestUtil.publishObjectDefinition(),
+				userSystemObjectDefinition,
+				ObjectRelationshipConstants.DELETION_TYPE_PREVENT,
+				StringUtil.randomId(),
+				ObjectRelationshipConstants.TYPE_ONE_TO_ONE);
+
+		ObjectField objectField = _objectFieldLocalService.getObjectField(
+			objectRelationship.getObjectFieldId2());
+		ObjectEntry parentObjectEntry = _addObjectEntry(
+			0, objectRelationship.getObjectDefinitionId1(),
+			Collections.emptyMap());
+
+		Map<String, Serializable> values = Collections.singletonMap(
+			objectField.getName(), parentObjectEntry.getObjectEntryId());
+
+		User user1 = UserTestUtil.addUser();
+
+		_objectEntryLocalService.
+			addOrUpdateExtensionDynamicObjectDefinitionTableValues(
+				TestPropsValues.getUserId(), userSystemObjectDefinition,
+				user1.getUserId(), values,
+				ServiceContextTestUtil.getServiceContext());
+		_objectEntryLocalService.
+			addOrUpdateExtensionDynamicObjectDefinitionTableValues(
+				TestPropsValues.getUserId(), userSystemObjectDefinition,
+				user1.getUserId(), values,
+				ServiceContextTestUtil.getServiceContext());
+
+		User user2 = UserTestUtil.addUser();
+
+		AssertUtils.assertFailure(
+			ObjectEntryValuesException.OneToOneConstraintViolation.class,
+			StringBundler.concat(
+				"One to one constraint violation for ",
+				objectField.getDBTableName(), StringPool.PERIOD,
+				objectField.getDBColumnName(), " with value ",
+				parentObjectEntry.getObjectEntryId()),
+			() ->
+				_objectEntryLocalService.
+					addOrUpdateExtensionDynamicObjectDefinitionTableValues(
+						TestPropsValues.getUserId(), userSystemObjectDefinition,
+						user2.getUserId(), values,
+						ServiceContextTestUtil.getServiceContext()));
+
+		_objectRelationshipLocalService.deleteObjectRelationship(
+			objectRelationship);
 	}
 
 	@Rule
@@ -10778,6 +11971,24 @@ public class ObjectEntryLocalServiceTest {
 			title + ".txt", _objectDefinition);
 	}
 
+	private void _addViewRoleUser(
+			ObjectDefinition objectDefinition, List<ObjectEntry> objectEntries,
+			User user)
+		throws Exception {
+
+		Role role = RoleTestUtil.addRole(RoleConstants.TYPE_REGULAR);
+
+		for (ObjectEntry objectEntry : objectEntries) {
+			_resourcePermissionLocalService.setResourcePermissions(
+				TestPropsValues.getCompanyId(), objectDefinition.getClassName(),
+				ResourceConstants.SCOPE_INDIVIDUAL,
+				String.valueOf(objectEntry.getObjectEntryId()),
+				role.getRoleId(), new String[] {ActionKeys.VIEW});
+		}
+
+		_userLocalService.addRoleUser(role.getRoleId(), user);
+	}
+
 	private void _assertAssetEntry(
 			Date expectedExpirationDate, Date expectedPublishDate,
 			String expectedTitle, ObjectEntry objectEntry)
@@ -10888,13 +12099,44 @@ public class ObjectEntryLocalServiceTest {
 			objectValidationRuleEngineException.
 				getObjectValidationRuleResults();
 
-		Assert.assertEquals(
-			objectValidationRuleResults.toString(), 1,
-			objectValidationRuleResults.size());
-
 		_assertObjectValidationRuleResult(
 			objectValidationRule.getErrorLabel(LocaleUtil.getDefault()), null,
 			objectValidationRuleResults.get(0));
+
+		Assert.assertEquals(
+			objectValidationRuleResults.toString(), 1,
+			objectValidationRuleResults.size());
+	}
+
+	private void _assertFetchObjectEntry(
+			ObjectEntry expectedObjectEntry, ObjectEntry headObjectEntry)
+		throws Exception {
+
+		ObjectEntry objectEntry = _objectEntryLocalService.fetchObjectEntry(
+			headObjectEntry.getGroupId(), _objectDefinition,
+			headObjectEntry.getURLTitle(LocaleUtil.getSiteDefault()));
+
+		Assert.assertEquals(
+			expectedObjectEntry.getObjectEntryId(),
+			objectEntry.getObjectEntryId());
+
+		objectEntry = _objectEntryLocalService.fetchObjectEntry(
+			headObjectEntry.getExternalReferenceCode(),
+			headObjectEntry.getGroupId(),
+			_objectDefinition.getObjectDefinitionId());
+
+		Assert.assertEquals(
+			expectedObjectEntry.getObjectEntryId(),
+			objectEntry.getObjectEntryId());
+
+		objectEntry = _objectEntryLocalService.getObjectEntry(
+			headObjectEntry.getExternalReferenceCode(),
+			headObjectEntry.getGroupId(),
+			_objectDefinition.getObjectDefinitionId());
+
+		Assert.assertEquals(
+			expectedObjectEntry.getObjectEntryId(),
+			objectEntry.getObjectEntryId());
 	}
 
 	private void _assertFriendlyURLEntries(
@@ -11121,6 +12363,44 @@ public class ObjectEntryLocalServiceTest {
 			objectValidationRuleResult.getObjectFieldName());
 	}
 
+	private void _assertPrimaryKeysAndValuesListCount(
+			List<ObjectEntry> expectedObjectEntries,
+			ObjectDefinition objectDefinition, Predicate predicate)
+		throws Exception {
+
+		Assert.assertEquals(
+			TransformUtil.transform(
+				expectedObjectEntries, ObjectEntry::getObjectEntryId),
+			_getPrimaryKeys(objectDefinition, predicate, null));
+		Assert.assertEquals(
+			expectedObjectEntries.size(),
+			_getValuesListCount(objectDefinition, predicate));
+	}
+
+	private void _assertPublishedObjectEntry(
+		ObjectEntry draftObjectEntry, String expectedFirstName,
+		ObjectEntry publishedObjectEntry) {
+
+		Assert.assertNull(
+			_objectEntryLocalService.fetchObjectEntry(
+				draftObjectEntry.getObjectEntryId()));
+
+		Assert.assertEquals(
+			expectedFirstName,
+			MapUtil.getString(publishedObjectEntry.getValues(), "firstName"));
+		Assert.assertEquals(
+			WorkflowConstants.STATUS_APPROVED,
+			publishedObjectEntry.getStatus());
+	}
+
+	private void _assertUnreadableEncryptedValue(
+		String expectedEmailAddress, Map<String, Serializable> values) {
+
+		Assert.assertEquals(
+			expectedEmailAddress, values.get("emailAddressRequired"));
+		Assert.assertEquals(StringPool.BLANK, values.get("encrypted"));
+	}
+
 	private void _assertValuesLoaded(
 			ObjectEntry expectedObjectEntry, ObjectEntry objectEntry)
 		throws Exception {
@@ -11135,14 +12415,14 @@ public class ObjectEntryLocalServiceTest {
 
 			List<LogEntry> logEntries = logCapture.getLogEntries();
 
-			Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
-
 			LogEntry logEntry = logEntries.get(0);
 
 			Assert.assertEquals(
 				"Use cached values for object entry " +
 					objectEntry.getObjectEntryId(),
 				logEntry.getMessage());
+
+			Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 		}
 	}
 
@@ -11330,6 +12610,18 @@ public class ObjectEntryLocalServiceTest {
 		return sb.toString();
 	}
 
+	private List<Long> _getPrimaryKeys(
+			ObjectDefinition objectDefinition, Predicate predicate,
+			Sort[] sorts)
+		throws Exception {
+
+		return _objectEntryLocalService.getPrimaryKeys(
+			new Long[] {0L}, TestPropsValues.getCompanyId(),
+			TestPropsValues.getUserId(),
+			objectDefinition.getObjectDefinitionId(), predicate, false, null, 0,
+			20, sorts);
+	}
+
 	private String _getRandomEmailAddress() {
 		return StringBundler.concat(
 			RandomTestUtil.randomString(), CharPool.AT,
@@ -11350,14 +12642,14 @@ public class ObjectEntryLocalServiceTest {
 
 			List<LogEntry> logEntries = logCapture.getLogEntries();
 
-			Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
-
 			LogEntry logEntry = logEntries.get(0);
 
 			Assert.assertEquals(
 				logEntry.getMessage(),
 				"Use cached values for object entry " +
 					objectEntry.getObjectEntryId());
+
+			Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 		}
 
 		return values;
@@ -11377,17 +12669,27 @@ public class ObjectEntryLocalServiceTest {
 
 			List<LogEntry> logEntries = logCapture.getLogEntries();
 
-			Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
-
 			LogEntry logEntry = logEntries.get(0);
 
 			Assert.assertEquals(
 				logEntry.getMessage(),
 				"Get values for object entry " +
 					objectEntry.getObjectEntryId());
+
+			Assert.assertEquals(logEntries.toString(), 1, logEntries.size());
 		}
 
 		return values;
+	}
+
+	private int _getValuesListCount(
+			ObjectDefinition objectDefinition, Predicate predicate)
+		throws Exception {
+
+		return _objectEntryLocalService.getValuesListCount(
+			new Long[] {0L}, TestPropsValues.getCompanyId(),
+			TestPropsValues.getUserId(),
+			objectDefinition.getObjectDefinitionId(), predicate, false, null);
 	}
 
 	private boolean _hasResourcePermission(
@@ -11450,8 +12752,34 @@ public class ObjectEntryLocalServiceTest {
 			objectDefinition.getObjectDefinitionId());
 	}
 
+	private ObjectDefinition _publishObjectDefinition(boolean system)
+		throws Exception {
+
+		if (system) {
+			return ObjectDefinitionTestUtil.publishSystemObjectDefinition();
+		}
+
+		return ObjectDefinitionTestUtil.publishObjectDefinition();
+	}
+
 	private Closeable _registerTestObjectValidationRuleEngine(
 			Consumer<Map<String, Object>> consumer, String key)
+		throws PortalException {
+
+		return _registerTestObjectValidationRuleEngine(
+			inputObjects -> {
+				consumer.accept(inputObjects);
+
+				return HashMapBuilder.<String, Object>put(
+					"validationCriteriaMet", true
+				).build();
+			},
+			key);
+	}
+
+	private Closeable _registerTestObjectValidationRuleEngine(
+			Function<Map<String, Object>, Map<String, Object>> function,
+			String key)
 		throws PortalException {
 
 		Bundle bundle = FrameworkUtil.getBundle(
@@ -11465,7 +12793,7 @@ public class ObjectEntryLocalServiceTest {
 				new TestObjectValidationRuleEngine(
 					TestPropsValues.getCompanyId(),
 					Collections.singletonList(_objectDefinition.getName()),
-					consumer, key),
+					function, key),
 				null);
 
 		return serviceRegistration::unregister;
@@ -11477,6 +12805,32 @@ public class ObjectEntryLocalServiceTest {
 				System.currentTimeMillis() - TimeUnit.MINUTE.toMillis(1)));
 
 		return _objectEntryLocalService.updateObjectEntry(objectEntry);
+	}
+
+	private void _setEncryptedValue(
+			ObjectEntry objectEntry, ObjectField objectField, String value)
+		throws Exception {
+
+		try (Connection connection = DataAccess.getConnection();
+
+			PreparedStatement preparedStatement = connection.prepareStatement(
+				StringBundler.concat(
+					"update ", objectField.getDBTableName(), " set ",
+					objectField.getDBColumnName(), " = ? where ",
+					_objectDefinition.getPKObjectFieldDBColumnName(),
+					" = ?"))) {
+
+			preparedStatement.setString(1, value);
+			preparedStatement.setLong(2, objectEntry.getObjectEntryId());
+
+			preparedStatement.executeUpdate();
+		}
+
+		EntityCacheUtil.removeResult(
+			objectEntry.getClass(), objectEntry.getPrimaryKeyObj());
+		FinderCacheUtil.clearDSLQueryCache(_objectDefinition.getDBTableName());
+		FinderCacheUtil.clearDSLQueryCache(
+			_objectDefinition.getExtensionDBTableName());
 	}
 
 	private void _testAddObjectEntry(
@@ -11592,6 +12946,198 @@ public class ObjectEntryLocalServiceTest {
 
 		Assert.assertEquals(
 			WorkflowConstants.STATUS_APPROVED, objectEntry.getStatus());
+	}
+
+	private void _testAddObjectEntryWithFormulaObjectFieldAndObjectRelationship(
+			String type)
+		throws Exception {
+
+		ObjectDefinition parentObjectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition();
+
+		ObjectField objectField1 = ObjectFieldUtil.addCustomObjectField(
+			new IntegerObjectFieldBuilder(
+			).labelMap(
+				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString())
+			).localized(
+				true
+			).name(
+				"a" + RandomTestUtil.randomString()
+			).objectDefinitionId(
+				parentObjectDefinition.getObjectDefinitionId()
+			).userId(
+				TestPropsValues.getUserId()
+			).build());
+
+		ObjectDefinition childObjectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition();
+
+		ObjectField objectField2 = ObjectFieldUtil.addCustomObjectField(
+			new IntegerObjectFieldBuilder(
+			).labelMap(
+				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString())
+			).name(
+				"a" + RandomTestUtil.randomString()
+			).objectDefinitionId(
+				childObjectDefinition.getObjectDefinitionId()
+			).userId(
+				TestPropsValues.getUserId()
+			).build());
+
+		ObjectRelationshipTestUtil.addObjectRelationship(
+			_objectRelationshipLocalService, parentObjectDefinition,
+			childObjectDefinition,
+			ObjectRelationshipConstants.DELETION_TYPE_CASCADE,
+			StringUtil.randomId(),
+			ObjectRelationshipConstants.TYPE_MANY_TO_MANY);
+		ObjectRelationshipTestUtil.addObjectRelationship(
+			_objectRelationshipLocalService, parentObjectDefinition,
+			childObjectDefinition,
+			ObjectRelationshipConstants.DELETION_TYPE_CASCADE,
+			"objectRelationship", type);
+
+		ObjectField objectField3 = ObjectFieldUtil.addCustomObjectField(
+			new FormulaObjectFieldBuilder(
+			).labelMap(
+				LocalizedMapUtil.getLocalizedMap(RandomTestUtil.randomString())
+			).name(
+				"a" + RandomTestUtil.randomString()
+			).objectDefinitionId(
+				childObjectDefinition.getObjectDefinitionId()
+			).objectFieldSettings(
+				Arrays.asList(
+					new ObjectFieldSettingBuilder(
+					).name(
+						"output"
+					).value(
+						ObjectFieldConstants.BUSINESS_TYPE_INTEGER
+					).build(),
+					new ObjectFieldSettingBuilder(
+					).name(
+						"script"
+					).value(
+						String.format(
+							"r_objectRelationship_%s_%s + %s",
+							parentObjectDefinition.getPKObjectFieldName(),
+							objectField1.getName(), objectField2.getName())
+					).build())
+			).userId(
+				TestPropsValues.getUserId()
+			).build());
+
+		Locale originalThemeDisplayLocale =
+			LocaleThreadLocal.getThemeDisplayLocale();
+
+		try {
+			int randomInt1 = RandomTestUtil.randomInt(1, 10);
+			int randomInt2 = RandomTestUtil.randomInt(1, 10);
+			int randomInt3 = RandomTestUtil.randomInt(1, 10);
+
+			ObjectEntry childObjectEntry = _addObjectEntry(
+				0, childObjectDefinition.getObjectDefinitionId(),
+				HashMapBuilder.<String, Serializable>put(
+					"r_objectRelationship_" +
+						parentObjectDefinition.getPKObjectFieldName(),
+					() -> {
+						ObjectEntry parentObjectEntry = _addObjectEntry(
+							0, parentObjectDefinition.getObjectDefinitionId(),
+							Collections.singletonMap(
+								objectField1.getI18nObjectFieldName(),
+								HashMapBuilder.put(
+									"en_US", randomInt1
+								).put(
+									"pt_BR", randomInt2
+								).build()));
+
+						return parentObjectEntry.getObjectEntryId();
+					}
+				).put(
+					objectField2.getName(), randomInt3
+				).build());
+
+			LocaleThreadLocal.setThemeDisplayLocale(LocaleUtil.BRAZIL);
+
+			Assert.assertEquals(
+				randomInt2 + randomInt3,
+				MapUtil.getInteger(
+					_objectEntryLocalService.getValues(childObjectEntry),
+					objectField3.getName()));
+
+			LocaleThreadLocal.setThemeDisplayLocale(LocaleUtil.US);
+
+			Assert.assertEquals(
+				randomInt1 + randomInt3,
+				MapUtil.getInteger(
+					_objectEntryLocalService.getValues(childObjectEntry),
+					objectField3.getName()));
+		}
+		finally {
+			LocaleThreadLocal.setThemeDisplayLocale(originalThemeDisplayLocale);
+
+			_objectDefinitionLocalService.deleteObjectDefinition(
+				parentObjectDefinition);
+			_objectDefinitionLocalService.deleteObjectDefinition(
+				childObjectDefinition);
+		}
+	}
+
+	private void _testAddObjectEntryWithJavaDelegateObjectValidationRule(
+			String errorMessage)
+		throws Exception {
+
+		String key =
+			ObjectValidationRuleConstants.ENGINE_TYPE_JAVA_DELEGATE_PREFIX +
+				RandomTestUtil.randomString();
+
+		try (Closeable closeable = _registerTestObjectValidationRuleEngine(
+				inputObjects -> {
+					Assert.assertEquals(
+						LocaleUtil.getDefault(), inputObjects.get("locale"));
+
+					return HashMapBuilder.<String, Object>put(
+						"errorMessage", errorMessage
+					).put(
+						"validationCriteriaMet", false
+					).build();
+				},
+				key)) {
+
+			String errorLabel = RandomTestUtil.randomString();
+
+			ObjectValidationRule objectValidationRule =
+				_addObjectValidationRule(
+					key, LocalizedMapUtil.getLocalizedMap(errorLabel),
+					StringPool.BLANK);
+
+			ModelListenerException modelListenerException = Assert.assertThrows(
+				ModelListenerException.class,
+				() -> _addObjectEntry(
+					HashMapBuilder.<String, Serializable>put(
+						"emailAddressRequired", RandomTestUtil.randomString()
+					).put(
+						"listTypeEntryKeyRequired", "listTypeEntryKey1"
+					).build()));
+
+			ObjectValidationRuleEngineException
+				objectValidationRuleEngineException =
+					(ObjectValidationRuleEngineException)
+						modelListenerException.getCause();
+
+			List<ObjectValidationRuleResult> objectValidationRuleResults =
+				objectValidationRuleEngineException.
+					getObjectValidationRuleResults();
+
+			_assertObjectValidationRuleResult(
+				GetterUtil.getString(errorMessage, errorLabel), null,
+				objectValidationRuleResults.get(0));
+
+			Assert.assertEquals(
+				objectValidationRuleResults.toString(), 1,
+				objectValidationRuleResults.size());
+
+			_objectValidationRuleLocalService.deleteObjectValidationRule(
+				objectValidationRule);
+		}
 	}
 
 	private void _testAddObjectEntryWithLocalizedValues(
@@ -12101,6 +13647,73 @@ public class ObjectEntryLocalServiceTest {
 				_objectDefinition);
 	}
 
+	private void
+			_testAddObjectEntryWithObjectRelationshipAndObjectValidationRule(
+				String type)
+		throws Exception {
+
+		ObjectDefinition parentObjectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				Collections.singletonList(
+					new TextObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).name(
+						"name"
+					).build()));
+		String value = RandomTestUtil.randomString();
+
+		ObjectEntry parentObjectEntry1 = _addObjectEntry(
+			0, parentObjectDefinition.getObjectDefinitionId(),
+			HashMapBuilder.<String, Serializable>put(
+				"name", value
+			).build());
+
+		ObjectDefinition childObjectDefinition =
+			ObjectDefinitionTestUtil.publishObjectDefinition();
+
+		ObjectRelationship objectRelationship =
+			ObjectRelationshipTestUtil.addObjectRelationship(
+				_objectRelationshipLocalService, parentObjectDefinition,
+				childObjectDefinition,
+				ObjectRelationshipConstants.DELETION_TYPE_CASCADE,
+				StringUtil.randomId(), type);
+
+		ObjectField objectField = _objectFieldLocalService.getObjectField(
+			objectRelationship.getObjectFieldId2());
+
+		ObjectValidationRule objectValidationRule = _addObjectValidationRule(
+			childObjectDefinition,
+			StringBundler.concat(
+				"equals(", objectField.getName(), "_name, \"", value, "\")"));
+
+		_addObjectEntry(
+			0, childObjectDefinition.getObjectDefinitionId(),
+			HashMapBuilder.<String, Serializable>put(
+				objectField.getName(), parentObjectEntry1.getObjectEntryId()
+			).build());
+
+		try {
+			ObjectEntry parentObjectEntry2 = _addObjectEntry(
+				0, objectRelationship.getObjectDefinitionId1(),
+				HashMapBuilder.<String, Serializable>put(
+					"name", RandomTestUtil.randomString()
+				).build());
+
+			_addObjectEntry(
+				0, childObjectDefinition.getObjectDefinitionId(),
+				HashMapBuilder.<String, Serializable>put(
+					objectField.getName(), parentObjectEntry2.getObjectEntryId()
+				).build());
+
+			Assert.fail();
+		}
+		catch (ModelListenerException modelListenerException) {
+			_assertFailureObjectValidationRule(
+				modelListenerException, objectValidationRule);
+		}
+	}
+
 	private void _testAddObjectEntryWithRichTextObjectField(
 			Map<String, Serializable> expectedValues)
 		throws Exception {
@@ -12132,6 +13745,68 @@ public class ObjectEntryLocalServiceTest {
 			expectedValues.get("richText"), actualValues.get("richText"));
 
 		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
+	}
+
+	private void _testAddOrUpdateObjectEntryWithOneToOneObjectRelationship(
+			boolean system)
+		throws Exception {
+
+		ObjectDefinition childObjectDefinition =
+			_updateEnableObjectEntryVersioning(
+				_updateEnableObjectEntryDraft(
+					_publishObjectDefinition(system)));
+
+		ObjectRelationship objectRelationship =
+			ObjectRelationshipTestUtil.addObjectRelationship(
+				_objectRelationshipLocalService,
+				ObjectDefinitionTestUtil.publishObjectDefinition(),
+				childObjectDefinition,
+				ObjectRelationshipConstants.DELETION_TYPE_PREVENT,
+				StringUtil.randomId(),
+				ObjectRelationshipConstants.TYPE_ONE_TO_ONE);
+
+		ObjectField objectField = _objectFieldLocalService.getObjectField(
+			objectRelationship.getObjectFieldId2());
+		ObjectEntry parentObjectEntry = _addObjectEntry(
+			0, objectRelationship.getObjectDefinitionId1(),
+			Collections.emptyMap());
+
+		Map<String, Serializable> values = Collections.singletonMap(
+			objectField.getName(), parentObjectEntry.getObjectEntryId());
+
+		ObjectEntry childObjectEntry = _addObjectEntry(
+			0, childObjectDefinition.getObjectDefinitionId(), values);
+
+		_objectEntryLocalService.addDraftObjectEntry(
+			TestPropsValues.getUserId(), childObjectEntry.getObjectEntryId(),
+			RandomTestUtil.randomInt(), values,
+			ServiceContextTestUtil.getServiceContext());
+
+		_updateObjectEntry(childObjectEntry.getObjectEntryId(), values);
+
+		AssertUtils.assertFailure(
+			ObjectEntryValuesException.OneToOneConstraintViolation.class,
+			StringBundler.concat(
+				"One to one constraint violation for ",
+				objectField.getDBTableName(), StringPool.PERIOD,
+				objectField.getDBColumnName(), " with value ",
+				parentObjectEntry.getObjectEntryId()),
+			() -> _addObjectEntry(
+				0, childObjectDefinition.getObjectDefinitionId(), values));
+		AssertUtils.assertFailure(
+			ObjectEntryValuesException.OneToOneConstraintViolation.class,
+			StringBundler.concat(
+				"One to one constraint violation for ",
+				objectField.getDBTableName(), StringPool.PERIOD,
+				objectField.getDBColumnName(), " with value ",
+				parentObjectEntry.getObjectEntryId()),
+			() -> {
+				ObjectEntry objectEntry = _addObjectEntry(
+					0, childObjectDefinition.getObjectDefinitionId(),
+					Collections.emptyMap());
+
+				_updateObjectEntry(objectEntry.getObjectEntryId(), values);
+			});
 	}
 
 	private void _testGetPrimaryKeysWithLocalizedObjectField(
@@ -12189,6 +13864,21 @@ public class ObjectEntryLocalServiceTest {
 			LocaleThreadLocal.setThemeDisplayLocale(originalThemeDisplayLocale);
 			LocaleThreadLocal.setSiteDefaultLocale(originalSiteDefaultLocale);
 		}
+	}
+
+	private void _testGetValuesWithEncryptedObjectField(
+			String expectedValue, ObjectEntry objectEntry,
+			ObjectField objectField, String value)
+		throws Exception {
+
+		_setEncryptedValue(objectEntry, objectField, value);
+
+		Assert.assertEquals(
+			expectedValue,
+			MapUtil.getString(
+				_objectEntryLocalService.getValues(
+					objectEntry.getObjectEntryId()),
+				"encrypted"));
 	}
 
 	private void _testPartialUpdateObjectEntryExternalReferenceCode()
@@ -12309,7 +13999,7 @@ public class ObjectEntryLocalServiceTest {
 
 		for (ObjectState objectState : objectStates) {
 			List<ObjectStateTransition> objectStateTransitions =
-				_objectStateTransitionLocalService.
+				ObjectStateTransitionTestUtil.
 					getObjectStateObjectStateTransitions(
 						objectState.getObjectStateId());
 
@@ -12385,6 +14075,81 @@ public class ObjectEntryLocalServiceTest {
 					"state", "listTypeEntryKey3"
 				).build(),
 				ServiceContextTestUtil.getServiceContext()));
+
+		ListTypeEntry listTypeEntry2 =
+			_listTypeEntryLocalService.fetchListTypeEntry(
+				_listTypeDefinition.getListTypeDefinitionId(),
+				"listTypeEntryKey2");
+
+		listTypeEntry2 = _listTypeEntryLocalService.updateListTypeEntry(
+			listTypeEntry2.getExternalReferenceCode(),
+			listTypeEntry2.getListTypeEntryId(),
+			HashMapBuilder.put(
+				LocaleUtil.BRAZIL, RandomTestUtil.randomString()
+			).put(
+				LocaleUtil.SPAIN, RandomTestUtil.randomString()
+			).put(
+				LocaleUtil.US, RandomTestUtil.randomString()
+			).build());
+
+		ListTypeEntry listTypeEntry3 =
+			_listTypeEntryLocalService.fetchListTypeEntry(
+				_listTypeDefinition.getListTypeDefinitionId(),
+				"listTypeEntryKey3");
+
+		listTypeEntry3 = _listTypeEntryLocalService.updateListTypeEntry(
+			listTypeEntry3.getExternalReferenceCode(),
+			listTypeEntry3.getListTypeEntryId(),
+			HashMapBuilder.put(
+				LocaleUtil.BRAZIL, RandomTestUtil.randomString()
+			).put(
+				LocaleUtil.SPAIN, RandomTestUtil.randomString()
+			).put(
+				LocaleUtil.US, RandomTestUtil.randomString()
+			).build());
+
+		User user = UserTestUtil.addUser(
+			TestPropsValues.getGroupId(), LocaleUtil.BRAZIL);
+
+		Locale originalThemeDisplayLocale =
+			LocaleThreadLocal.getThemeDisplayLocale();
+
+		LocaleThreadLocal.setThemeDisplayLocale(LocaleUtil.SPAIN);
+
+		ObjectEntryValuesException.InvalidObjectStateTransition
+			invalidObjectStateTransition = Assert.assertThrows(
+				ObjectEntryValuesException.InvalidObjectStateTransition.class,
+				() -> _objectEntryLocalService.partialUpdateObjectEntry(
+					user.getUserId(), objectEntryId, objectEntryFolderId,
+					HashMapBuilder.<String, Serializable>put(
+						"state", "listTypeEntryKey3"
+					).build(),
+					ServiceContextTestUtil.getServiceContext()));
+
+		Assert.assertEquals(
+			Arrays.asList(
+				listTypeEntry2.getName(LocaleUtil.SPAIN),
+				listTypeEntry3.getName(LocaleUtil.SPAIN)),
+			invalidObjectStateTransition.getArguments());
+
+		LocaleThreadLocal.setThemeDisplayLocale(null);
+
+		invalidObjectStateTransition = Assert.assertThrows(
+			ObjectEntryValuesException.InvalidObjectStateTransition.class,
+			() -> _objectEntryLocalService.partialUpdateObjectEntry(
+				user.getUserId(), objectEntryId, objectEntryFolderId,
+				HashMapBuilder.<String, Serializable>put(
+					"state", "listTypeEntryKey3"
+				).build(),
+				ServiceContextTestUtil.getServiceContext()));
+
+		Assert.assertEquals(
+			Arrays.asList(
+				listTypeEntry2.getName(LocaleUtil.BRAZIL),
+				listTypeEntry3.getName(LocaleUtil.BRAZIL)),
+			invalidObjectStateTransition.getArguments());
+
+		LocaleThreadLocal.setThemeDisplayLocale(originalThemeDisplayLocale);
 
 		_objectEntryLocalService.deleteObjectEntry(
 			objectEntry.getObjectEntryId());
@@ -12590,6 +14355,271 @@ public class ObjectEntryLocalServiceTest {
 
 		_objectDefinitionLocalService.deleteObjectDefinition(
 			objectDefinition.getObjectDefinitionId());
+	}
+
+	private void _testPublishDraftObjectEntryWithAssetCategory()
+		throws Exception {
+
+		_siteObjectDefinition = _updateEnableObjectEntryDraft(
+			_siteObjectDefinition);
+		_siteObjectDefinition = _updateEnableObjectEntryVersioning(
+			_siteObjectDefinition);
+
+		Group group = GroupTestUtil.addGroup();
+
+		ObjectEntry headObjectEntry = _addObjectEntry(
+			group.getGroupId(), _siteObjectDefinition.getObjectDefinitionId(),
+			Collections.emptyMap());
+
+		AssetCategory assetCategory = _addAssetCategory(group);
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext(
+				group.getGroupId(), TestPropsValues.getUserId());
+
+		serviceContext.setAssetCategoryIds(
+			new long[] {assetCategory.getCategoryId()});
+
+		ObjectEntry draftObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(), Collections.emptyMap(),
+				serviceContext);
+
+		_objectEntryLocalService.publishDraftObjectEntry(
+			TestPropsValues.getUserId(), draftObjectEntry.getObjectEntryId(),
+			ServiceContextTestUtil.getServiceContext(
+				group.getGroupId(), TestPropsValues.getUserId()));
+
+		AssetEntry assetEntry = _assetEntryLocalService.getEntry(
+			headObjectEntry.getModelClassName(),
+			headObjectEntry.getObjectEntryId());
+
+		Assert.assertArrayEquals(
+			new long[] {assetCategory.getCategoryId()},
+			assetEntry.getCategoryIds());
+	}
+
+	private void _testPublishDraftObjectEntryWithAssetTag() throws Exception {
+		_siteObjectDefinition = _updateEnableObjectEntryDraft(
+			_siteObjectDefinition);
+		_siteObjectDefinition = _updateEnableObjectEntryVersioning(
+			_siteObjectDefinition);
+
+		Group group = GroupTestUtil.addGroup();
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext(
+				group.getGroupId(), TestPropsValues.getUserId());
+
+		serviceContext.setAssetTagNames(
+			new String[] {
+				StringUtil.toLowerCase(RandomTestUtil.randomString())
+			});
+
+		ObjectEntry headObjectEntry = _addObjectEntry(
+			group.getGroupId(), _siteObjectDefinition, Collections.emptyMap(),
+			serviceContext);
+
+		String assetTagName = StringUtil.toLowerCase(
+			RandomTestUtil.randomString());
+
+		serviceContext.setAssetTagNames(new String[] {assetTagName});
+
+		ObjectEntry draftObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(), Collections.emptyMap(),
+				serviceContext);
+
+		_objectEntryLocalService.publishDraftObjectEntry(
+			TestPropsValues.getUserId(), draftObjectEntry.getObjectEntryId(),
+			ServiceContextTestUtil.getServiceContext(
+				group.getGroupId(), TestPropsValues.getUserId()));
+
+		AssetEntry assetEntry = _assetEntryLocalService.getEntry(
+			headObjectEntry.getModelClassName(),
+			headObjectEntry.getObjectEntryId());
+
+		Assert.assertArrayEquals(
+			new String[] {assetTagName}, assetEntry.getTagNames());
+	}
+
+	private void _testPublishDraftObjectEntryWithAttachmentObjectField()
+		throws Exception {
+
+		_objectDefinition = _updateEnableObjectEntryDraft(_objectDefinition);
+		_objectDefinition = _updateEnableObjectEntryVersioning(
+			_objectDefinition);
+
+		ObjectEntry headObjectEntry = _addObjectEntry(
+			_addTempFileEntry(StringUtil.randomString()), "upload");
+
+		ObjectEntry draftObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(), headObjectEntry.getValues(),
+				ServiceContextTestUtil.getServiceContext());
+
+		draftObjectEntry = _objectEntryLocalService.partialUpdateObjectEntry(
+			TestPropsValues.getUserId(), draftObjectEntry.getObjectEntryId(),
+			draftObjectEntry.getObjectEntryFolderId(),
+			HashMapBuilder.<String, Serializable>put(
+				"upload",
+				() -> {
+					FileEntry tempFileEntry = _addTempFileEntry(
+						StringUtil.randomString());
+
+					return tempFileEntry.getFileEntryId();
+				}
+			).build(),
+			ServiceContextTestUtil.getServiceContext());
+
+		long fileEntryId = MapUtil.getLong(
+			draftObjectEntry.getValues(), "upload");
+
+		_objectEntryLocalService.publishDraftObjectEntry(
+			TestPropsValues.getUserId(), draftObjectEntry.getObjectEntryId(),
+			ServiceContextTestUtil.getServiceContext());
+
+		headObjectEntry = _objectEntryLocalService.getObjectEntry(
+			headObjectEntry.getObjectEntryId());
+
+		Assert.assertEquals(
+			fileEntryId,
+			MapUtil.getLong(headObjectEntry.getValues(), "upload"));
+
+		Assert.assertNotNull(_dlAppLocalService.fetchFileEntry(fileEntryId));
+	}
+
+	private void _testPublishDraftObjectEntryWithObjectEntryAsDraft()
+		throws Exception {
+
+		_objectDefinition = _updateEnableObjectEntryDraft(_objectDefinition);
+		_objectDefinition = _updateEnableObjectEntryVersioning(
+			_objectDefinition);
+
+		Map<String, Serializable> requiredValues =
+			HashMapBuilder.<String, Serializable>put(
+				"emailAddressRequired",
+				RandomTestUtil.randomString() + "@liferay.com"
+			).put(
+				"listTypeEntryKeyRequired", "listTypeEntryKey1"
+			).build();
+
+		ObjectEntry headObjectEntry = _addObjectEntry(
+			HashMapBuilder.<String, Serializable>put(
+				"firstName", RandomTestUtil.randomString()
+			).putAll(
+				requiredValues
+			).build());
+
+		String firstName = RandomTestUtil.randomString();
+
+		ObjectEntry draftObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(),
+				HashMapBuilder.<String, Serializable>putAll(
+					headObjectEntry.getValues()
+				).put(
+					"firstName", firstName
+				).build(),
+				ServiceContextTestUtil.getServiceContext());
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext();
+
+		serviceContext.setWorkflowAction(WorkflowConstants.ACTION_SAVE_DRAFT);
+
+		_objectEntryLocalService.updateObjectEntry(
+			TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+			headObjectEntry.getObjectEntryFolderId(),
+			HashMapBuilder.<String, Serializable>put(
+				"firstName", RandomTestUtil.randomString()
+			).putAll(
+				requiredValues
+			).build(),
+			serviceContext);
+
+		_assertPublishedObjectEntry(
+			draftObjectEntry, firstName,
+			_objectEntryLocalService.publishDraftObjectEntry(
+				TestPropsValues.getUserId(),
+				draftObjectEntry.getObjectEntryId(),
+				ServiceContextTestUtil.getServiceContext()));
+
+		Assert.assertNull(
+			_objectEntryLocalService.fetchObjectEntryByHeadObjectEntryId(
+				headObjectEntry.getObjectEntryId()));
+	}
+
+	private void _testPublishDraftObjectEntryWithTrashedObjectEntry()
+		throws Exception {
+
+		_siteObjectDefinition = _updateEnableObjectEntryDraft(
+			_siteObjectDefinition);
+		_siteObjectDefinition = _updateEnableObjectEntryVersioning(
+			_siteObjectDefinition);
+
+		Group group = GroupTestUtil.addGroup();
+
+		ObjectEntry headObjectEntry = _addObjectEntry(
+			group.getGroupId(), _siteObjectDefinition.getObjectDefinitionId(),
+			Collections.emptyMap());
+
+		ObjectEntry draftObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(), Collections.emptyMap(),
+				ServiceContextTestUtil.getServiceContext());
+
+		_objectEntryLocalService.moveObjectEntryToTrash(
+			TestPropsValues.getUserId(), headObjectEntry,
+			ServiceContextTestUtil.getServiceContext());
+
+		AssertUtils.assertFailure(
+			NoSuchObjectEntryException.class,
+			StringBundler.concat(
+				"No ObjectEntry exists with the key {objectEntryId=",
+				headObjectEntry.getObjectEntryId(), ", status=",
+				WorkflowConstants.STATUS_IN_TRASH, "}"),
+			() -> _objectEntryLocalService.publishDraftObjectEntry(
+				TestPropsValues.getUserId(),
+				draftObjectEntry.getObjectEntryId(),
+				ServiceContextTestUtil.getServiceContext()));
+	}
+
+	private void _testPublishDraftObjectEntryWithWorkflow() throws Exception {
+		ObjectDefinition objectDefinition = _updateEnableObjectEntryDraft(
+			ObjectDefinitionTestUtil.publishObjectDefinition());
+
+		objectDefinition = _updateEnableObjectEntryVersioning(objectDefinition);
+
+		ObjectEntry headObjectEntry = _addObjectEntry(
+			objectDefinition, Collections.emptyMap(),
+			ServiceContextTestUtil.getServiceContext());
+
+		ObjectEntry draftObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(), Collections.emptyMap(),
+				ServiceContextTestUtil.getServiceContext());
+
+		_updateWorkflowDefinitionLink(objectDefinition, "Single Approver");
+
+		_objectEntryLocalService.publishDraftObjectEntry(
+			TestPropsValues.getUserId(), draftObjectEntry.getObjectEntryId(),
+			ServiceContextTestUtil.getServiceContext());
+
+		_assertObjectEntryStatus(
+			WorkflowConstants.STATUS_PENDING, headObjectEntry);
+
+		Assert.assertNull(
+			_objectEntryLocalService.fetchObjectEntry(
+				draftObjectEntry.getObjectEntryId()));
+
+		_objectDefinitionLocalService.deleteObjectDefinition(objectDefinition);
 	}
 
 	private void _testScope(long groupId, String scope, boolean expectSuccess)
@@ -12800,6 +14830,31 @@ public class ObjectEntryLocalServiceTest {
 		_objectEntryLocalService.deleteObjectEntry(objectEntryId2);
 	}
 
+	private void _testUpdateObjectEntryObjectEntryFolder() throws Exception {
+		Group group = GroupTestUtil.addGroup();
+
+		ObjectEntryFolder objectEntryFolder1 =
+			ObjectEntryFolderTestUtil.addObjectEntryFolder(group.getGroupId());
+
+		ObjectEntry objectEntry = ObjectEntryTestUtil.addObjectEntry(
+			group.getGroupId(), _siteObjectDefinition.getObjectDefinitionId(),
+			objectEntryFolder1.getObjectEntryFolderId(),
+			Collections.emptyMap());
+
+		ObjectEntryFolder objectEntryFolder2 =
+			ObjectEntryFolderTestUtil.addObjectEntryFolder(
+				group.getGroupId(),
+				objectEntryFolder1.getObjectEntryFolderId());
+
+		objectEntry = _objectEntryLocalService.updateObjectEntry(
+			TestPropsValues.getUserId(), objectEntry.getObjectEntryId(),
+			objectEntryFolder2.getObjectEntryFolderId(), Collections.emptyMap(),
+			ServiceContextTestUtil.getServiceContext());
+
+		Assert.assertEquals(
+			objectEntryFolder2.getTreePath(), objectEntry.getTreePath());
+	}
+
 	private void _testUpdateObjectEntryObjectStateTransitions()
 		throws Exception {
 
@@ -12818,7 +14873,7 @@ public class ObjectEntryLocalServiceTest {
 
 		for (ObjectState objectState : objectStates) {
 			List<ObjectStateTransition> objectStateTransitions =
-				_objectStateTransitionLocalService.
+				ObjectStateTransitionTestUtil.
 					getObjectStateObjectStateTransitions(
 						objectState.getObjectStateId());
 
@@ -12967,6 +15022,173 @@ public class ObjectEntryLocalServiceTest {
 
 		_objectEntryLocalService.deleteObjectEntry(
 			objectEntry.getObjectEntryId());
+	}
+
+	private void _testUpdateObjectEntryWithDraftObjectEntry() throws Exception {
+		_objectDefinition = _updateEnableObjectEntryDraft(_objectDefinition);
+		_objectDefinition = _updateEnableObjectEntryVersioning(
+			_objectDefinition);
+
+		Map<String, Serializable> requiredValues =
+			HashMapBuilder.<String, Serializable>put(
+				"emailAddressRequired",
+				RandomTestUtil.randomString() + "@liferay.com"
+			).put(
+				"listTypeEntryKeyRequired", "listTypeEntryKey1"
+			).build();
+
+		String emailAddress = RandomTestUtil.randomString() + "@liferay.com";
+
+		ObjectEntry headObjectEntry = _addObjectEntry(
+			HashMapBuilder.<String, Serializable>put(
+				"emailAddress", emailAddress
+			).put(
+				"firstName", RandomTestUtil.randomString()
+			).putAll(
+				requiredValues
+			).build());
+
+		ObjectEntry draftObjectEntry =
+			_objectEntryLocalService.addDraftObjectEntry(
+				TestPropsValues.getUserId(), headObjectEntry.getObjectEntryId(),
+				RandomTestUtil.randomInt(), headObjectEntry.getValues(),
+				ServiceContextTestUtil.getServiceContext());
+
+		String firstName = RandomTestUtil.randomString();
+
+		draftObjectEntry = _objectEntryLocalService.updateObjectEntry(
+			TestPropsValues.getUserId(), draftObjectEntry.getObjectEntryId(),
+			draftObjectEntry.getObjectEntryFolderId(),
+			HashMapBuilder.<String, Serializable>put(
+				"emailAddress", emailAddress
+			).put(
+				"firstName", firstName
+			).putAll(
+				requiredValues
+			).build(),
+			ServiceContextTestUtil.getServiceContext());
+
+		Assert.assertEquals(
+			WorkflowConstants.STATUS_DRAFT, draftObjectEntry.getStatus());
+		Assert.assertEquals(
+			firstName,
+			MapUtil.getString(draftObjectEntry.getValues(), "firstName"));
+
+		_objectEntryLocalService.deleteObjectEntry(
+			headObjectEntry.getObjectEntryId());
+	}
+
+	private void _testUpdateObjectEntryWithHierarchy() throws Exception {
+		ObjectDefinition objectDefinitionA =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				true, false, true,
+				Collections.singletonList(
+					ObjectFieldUtil.createObjectField(
+						ObjectFieldConstants.BUSINESS_TYPE_TEXT,
+						ObjectFieldConstants.DB_TYPE_STRING,
+						RandomTestUtil.randomString(),
+						"a" + RandomTestUtil.randomString())),
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+		ObjectDefinition objectDefinitionAA =
+			ObjectDefinitionTestUtil.publishObjectDefinition(
+				false, false, false,
+				Collections.singletonList(
+					new AttachmentObjectFieldBuilder(
+					).labelMap(
+						RandomTestUtil.randomLocaleStringMap()
+					).name(
+						"attachment"
+					).objectFieldSettings(
+						Arrays.asList(
+							new ObjectFieldSettingBuilder(
+							).name(
+								ObjectFieldSettingConstants.
+									NAME_ACCEPTED_FILE_EXTENSIONS
+							).value(
+								"txt"
+							).build(),
+							new ObjectFieldSettingBuilder(
+							).name(
+								ObjectFieldSettingConstants.NAME_FILE_SOURCE
+							).value(
+								ObjectFieldSettingConstants.
+									VALUE_USER_COMPUTER_TO_DOCS_AND_MEDIA
+							).build(),
+							new ObjectFieldSettingBuilder(
+							).name(
+								ObjectFieldSettingConstants.NAME_MAX_FILE_SIZE
+							).value(
+								"100"
+							).build())
+					).build()),
+				ObjectDefinitionConstants.SCOPE_COMPANY);
+
+		TreeTestUtil.bind(
+			_objectRelationshipLocalService,
+			Collections.singletonList(
+				ObjectRelationshipTestUtil.addObjectRelationship(
+					_objectRelationshipLocalService, objectDefinitionA,
+					objectDefinitionAA,
+					ObjectRelationshipConstants.DELETION_TYPE_CASCADE,
+					"objectRelationship1")));
+
+		ObjectEntry objectEntryAA = _addObjectEntry(
+			0, objectDefinitionAA.getObjectDefinitionId(),
+			HashMapBuilder.<String, Serializable>put(
+				"attachment",
+				() -> {
+					DLFileEntry dlFileEntry = _addDLFileEntry();
+
+					return dlFileEntry.getFileEntryId();
+				}
+			).put(
+				"r_objectRelationship1_" +
+					objectDefinitionA.getPKObjectFieldName(),
+				() -> {
+					ObjectEntry objectEntryA = _addObjectEntry(
+						0, objectDefinitionA.getObjectDefinitionId(),
+						Collections.emptyMap());
+
+					return objectEntryA.getObjectEntryId();
+				}
+			).build());
+
+		long fileEntryId = _testDLFileEntryModelListener.getLastFileEntryId();
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext();
+
+		serviceContext.setWorkflowAction(WorkflowConstants.ACTION_SAVE_DRAFT);
+
+		_objectEntryLocalService.partialUpdateObjectEntry(
+			TestPropsValues.getUserId(), objectEntryAA.getObjectEntryId(),
+			objectEntryAA.getObjectEntryFolderId(), Collections.emptyMap(),
+			serviceContext);
+
+		_assertObjectEntryStatus(WorkflowConstants.STATUS_DRAFT, objectEntryAA);
+
+		_objectEntryLocalService.partialUpdateObjectEntry(
+			TestPropsValues.getUserId(), objectEntryAA.getObjectEntryId(),
+			objectEntryAA.getObjectEntryFolderId(),
+			HashMapBuilder.<String, Serializable>put(
+				"attachment",
+				() -> {
+					DLFileEntry dlFileEntry = _addDLFileEntry();
+
+					return dlFileEntry.getFileEntryId();
+				}
+			).build(),
+			ServiceContextTestUtil.getServiceContext());
+
+		Assert.assertNotNull(
+			_dlFileEntryLocalService.fetchDLFileEntry(fileEntryId));
+
+		TreeTestUtil.deleteObjectDefinitionHierarchy(
+			_objectDefinitionLocalService,
+			new String[] {
+				objectDefinitionA.getName(), objectDefinitionAA.getName()
+			},
+			_objectEntryLocalService, _objectRelationshipLocalService);
 	}
 
 	private void _testUpdateObjectEntryWithObjectRelationship()
@@ -13147,6 +15369,61 @@ public class ObjectEntryLocalServiceTest {
 			objectDefinition.getObjectDefinitionId());
 	}
 
+	private void _testUpdateObjectEntryWithOneToOneObjectRelationship(
+			boolean system)
+		throws Exception {
+
+		ObjectDefinition objectDefinition = _updateEnableObjectEntryVersioning(
+			_updateEnableObjectEntryDraft(_publishObjectDefinition(system)));
+
+		ObjectRelationship objectRelationship =
+			ObjectRelationshipTestUtil.addObjectRelationship(
+				_objectRelationshipLocalService, objectDefinition,
+				objectDefinition,
+				ObjectRelationshipConstants.DELETION_TYPE_PREVENT,
+				StringUtil.randomId(),
+				ObjectRelationshipConstants.TYPE_ONE_TO_ONE);
+
+		ObjectField objectField = _objectFieldLocalService.getObjectField(
+			objectRelationship.getObjectFieldId2());
+
+		ObjectEntry objectEntry1 = _addObjectEntry(
+			0, objectDefinition.getObjectDefinitionId(),
+			Collections.emptyMap());
+
+		AssertUtils.assertFailure(
+			ObjectEntryValuesException.InvalidValue.class,
+			"The value is invalid for object field \"" + objectField.getName() +
+				"\"",
+			() -> _updateObjectEntry(
+				objectEntry1.getObjectEntryId(),
+				Collections.singletonMap(
+					objectField.getName(), objectEntry1.getObjectEntryId())));
+
+		ObjectEntry objectEntry2 = _objectEntryLocalService.addDraftObjectEntry(
+			TestPropsValues.getUserId(), objectEntry1.getObjectEntryId(),
+			RandomTestUtil.randomInt(), Collections.emptyMap(),
+			ServiceContextTestUtil.getServiceContext());
+
+		AssertUtils.assertFailure(
+			ObjectEntryValuesException.InvalidValue.class,
+			"The value is invalid for object field \"" + objectField.getName() +
+				"\"",
+			() -> _updateObjectEntry(
+				objectEntry1.getObjectEntryId(),
+				Collections.singletonMap(
+					objectField.getName(), objectEntry2.getObjectEntryId())));
+
+		ObjectEntry objectEntry3 = _addObjectEntry(
+			0, objectDefinition.getObjectDefinitionId(),
+			Collections.emptyMap());
+
+		_updateObjectEntry(
+			objectEntry1.getObjectEntryId(),
+			Collections.singletonMap(
+				objectField.getName(), objectEntry3.getObjectEntryId()));
+	}
+
 	private ObjectDefinition _updateEnableObjectEntryDraft(
 		ObjectDefinition objectDefinition) {
 
@@ -13154,6 +15431,25 @@ public class ObjectEntryLocalServiceTest {
 
 		return _objectDefinitionLocalService.updateObjectDefinition(
 			objectDefinition);
+	}
+
+	private ObjectDefinition _updateEnableObjectEntryVersioning(
+		ObjectDefinition objectDefinition) {
+
+		objectDefinition.setEnableObjectEntryVersioning(true);
+
+		return _objectDefinitionLocalService.updateObjectDefinition(
+			objectDefinition);
+	}
+
+	private ObjectEntry _updateObjectEntry(
+			long objectEntryId, Map<String, Serializable> values)
+		throws Exception {
+
+		return _objectEntryLocalService.updateObjectEntry(
+			TestPropsValues.getUserId(), objectEntryId,
+			ObjectEntryFolderConstants.PARENT_OBJECT_ENTRY_FOLDER_ID_DEFAULT,
+			values, ServiceContextTestUtil.getServiceContext());
 	}
 
 	private ObjectValidationRule _updateObjectValidationRule(
@@ -13203,9 +15499,6 @@ public class ObjectEntryLocalServiceTest {
 	@Inject
 	private AssetVocabularyGroupRelLocalService
 		_assetVocabularyGroupRelLocalService;
-
-	@Inject
-	private AssetVocabularyLocalService _assetVocabularyLocalService;
 
 	@Inject
 	private AttachmentManager _attachmentManager;
@@ -13359,6 +15652,9 @@ public class ObjectEntryLocalServiceTest {
 	private WorkflowDefinitionManager _workflowDefinitionManager;
 
 	@Inject
+	private WorkflowInstanceLinkLocalService _workflowInstanceLinkLocalService;
+
+	@Inject
 	private WorkflowInstanceManager _workflowInstanceManager;
 
 	@Inject
@@ -13368,7 +15664,7 @@ public class ObjectEntryLocalServiceTest {
 		extends BaseModelListener<DLFileEntry> {
 
 		public long getLastFileEntryId() {
-			return _fileEntryIds.get(_fileEntryIds.size() - 1);
+			return _fileEntryIds.getLast();
 		}
 
 		@Override
@@ -13390,11 +15686,7 @@ public class ObjectEntryLocalServiceTest {
 		public Map<String, Object> execute(
 			Map<String, Object> inputObjects, String script) {
 
-			_consumer.accept(inputObjects);
-
-			return HashMapBuilder.<String, Object>put(
-				"validationCriteriaMet", true
-			).build();
+			return _function.apply(inputObjects);
 		}
 
 		@Override
@@ -13419,17 +15711,19 @@ public class ObjectEntryLocalServiceTest {
 
 		private TestObjectValidationRuleEngine(
 			long allowedCompanyId, List<String> allowedObjectDefinitionNames,
-			Consumer<Map<String, Object>> consumer, String key) {
+			Function<Map<String, Object>, Map<String, Object>> function,
+			String key) {
 
 			_allowedCompanyId = allowedCompanyId;
 			_allowedObjectDefinitionNames = allowedObjectDefinitionNames;
-			_consumer = consumer;
+			_function = function;
 			_key = key;
 		}
 
 		private final long _allowedCompanyId;
 		private final List<String> _allowedObjectDefinitionNames;
-		private final Consumer<Map<String, Object>> _consumer;
+		private final Function<Map<String, Object>, Map<String, Object>>
+			_function;
 		private final String _key;
 
 	}

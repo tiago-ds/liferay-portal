@@ -15,7 +15,7 @@ exports[`CustomEventList should render 1`] = `
         class="container-fluid"
       >
         <ul
-          class="nav-root front-nav navbar-nav"
+          class="nav-root front-nav mr-auto navbar-nav"
           role="tablist"
         >
           <li
@@ -200,8 +200,7 @@ exports[`CustomEventList should render 1`] = `
                   >
                     <a
                       class="text-truncate"
-                      data-discover="true"
-                      href="/workspace/23/settings/definitions/events/0"
+                      href="/event-definition?eventId=0"
                     >
                       name-0
                     </a>
@@ -216,7 +215,13 @@ exports[`CustomEventList should render 1`] = `
             </td>
             <td
               class="table-cell-expand text-truncate"
-            />
+            >
+              <span
+                class="text-secondary"
+              >
+                –
+              </span>
+            </td>
             <td
               class="text-right"
             />
@@ -383,7 +388,7 @@ exports[`CustomEventList should render alert notification 1`] = `
         </span>
         <a
           class="button-root py-0"
-          href="/workspace/23/settings/definitions/events/block-list"
+          href="/event-definitions?tab=block-list"
         >
           View Block List
         </a>
@@ -412,7 +417,7 @@ exports[`CustomEventList should render alert notification 1`] = `
         class="container-fluid"
       >
         <ul
-          class="nav-root front-nav navbar-nav"
+          class="nav-root front-nav mr-auto navbar-nav"
           role="tablist"
         >
           <li
@@ -597,8 +602,7 @@ exports[`CustomEventList should render alert notification 1`] = `
                   >
                     <a
                       class="text-truncate"
-                      data-discover="true"
-                      href="/workspace/23/settings/definitions/events/0"
+                      href="/event-definition?eventId=0"
                     >
                       name-0
                     </a>
@@ -613,7 +617,13 @@ exports[`CustomEventList should render alert notification 1`] = `
             </td>
             <td
               class="table-cell-expand text-truncate"
-            />
+            >
+              <span
+                class="text-secondary"
+              >
+                –
+              </span>
+            </td>
             <td
               class="text-right"
             />

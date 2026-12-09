@@ -13,18 +13,16 @@ import com.liferay.commerce.discount.service.CommerceDiscountAccountRelLocalServ
 import com.liferay.commerce.discount.service.CommerceDiscountCommerceAccountGroupRelLocalService;
 import com.liferay.commerce.discount.service.CommerceDiscountLocalService;
 import com.liferay.commerce.discount.service.CommerceDiscountOrderTypeRelLocalService;
-import com.liferay.commerce.discount.target.CommerceDiscountOrderTarget;
 import com.liferay.commerce.discount.target.CommerceDiscountProductTarget;
 import com.liferay.commerce.discount.target.CommerceDiscountTarget;
 import com.liferay.commerce.discount.target.CommerceDiscountTargetRegistry;
-import com.liferay.commerce.model.CommerceOrder;
 import com.liferay.commerce.product.model.CPDefinition;
 import com.liferay.commerce.product.model.CommerceChannel;
 import com.liferay.commerce.product.model.CommerceChannelRel;
 import com.liferay.commerce.product.service.CPDefinitionLocalService;
 import com.liferay.commerce.product.service.CommerceChannelLocalService;
 import com.liferay.commerce.product.service.CommerceChannelRelLocalService;
-import com.liferay.commerce.service.CommerceOrderLocalService;
+import com.liferay.osgi.service.tracker.collections.ActivationScope;
 import com.liferay.osgi.service.tracker.collections.list.ServiceTrackerList;
 import com.liferay.osgi.service.tracker.collections.list.ServiceTrackerListFactory;
 import com.liferay.petra.function.transform.TransformUtil;
@@ -234,21 +232,6 @@ public class CommerceDiscountIndexer extends BaseIndexer<CommerceDiscount> {
 					contextBooleanFilter, cpDefinition);
 			}
 		}
-
-		long commerceOrderId = GetterUtil.getLong(
-			searchContext.getAttribute("commerceOrderId"));
-
-		if (commerceOrderId > 0) {
-			CommerceOrder commerceOrder =
-				_commerceOrderLocalService.getCommerceOrder(commerceOrderId);
-
-			for (CommerceDiscountOrderTarget commerceDiscountOrderTarget :
-					_commerceDiscountOrderTargetServiceTrackerList) {
-
-				commerceDiscountOrderTarget.postProcessContextBooleanFilter(
-					contextBooleanFilter, commerceOrder);
-			}
-		}
 	}
 
 	@Override
@@ -275,18 +258,14 @@ public class CommerceDiscountIndexer extends BaseIndexer<CommerceDiscount> {
 
 	@Activate
 	protected void activate(BundleContext bundleContext) {
-		_commerceDiscountOrderTargetServiceTrackerList =
+		_commerceDiscountProductTargetServiceTrackerList = _activationScope.add(
 			ServiceTrackerListFactory.open(
-				bundleContext, CommerceDiscountOrderTarget.class);
-		_commerceDiscountProductTargetServiceTrackerList =
-			ServiceTrackerListFactory.open(
-				bundleContext, CommerceDiscountProductTarget.class);
+				bundleContext, CommerceDiscountProductTarget.class));
 	}
 
 	@Deactivate
 	protected void deactivate() {
-		_commerceDiscountOrderTargetServiceTrackerList.close();
-		_commerceDiscountProductTargetServiceTrackerList.close();
+		_activationScope.close();
 	}
 
 	@Override
@@ -396,14 +375,6 @@ public class CommerceDiscountIndexer extends BaseIndexer<CommerceDiscount> {
 				document, commerceDiscount);
 		}
 
-		if (commerceDiscountTarget instanceof CommerceDiscountOrderTarget) {
-			CommerceDiscountOrderTarget commerceDiscountOrderTarget =
-				(CommerceDiscountOrderTarget)commerceDiscountTarget;
-
-			commerceDiscountOrderTarget.contributeDocument(
-				document, commerceDiscount);
-		}
-
 		return document;
 	}
 
@@ -444,6 +415,8 @@ public class CommerceDiscountIndexer extends BaseIndexer<CommerceDiscount> {
 	private static final Log _log = LogFactoryUtil.getLog(
 		CommerceDiscountIndexer.class);
 
+	private final ActivationScope _activationScope = new ActivationScope();
+
 	@Reference
 	private CommerceChannelLocalService _commerceChannelLocalService;
 
@@ -461,9 +434,6 @@ public class CommerceDiscountIndexer extends BaseIndexer<CommerceDiscount> {
 	@Reference
 	private CommerceDiscountLocalService _commerceDiscountLocalService;
 
-	private ServiceTrackerList<CommerceDiscountOrderTarget>
-		_commerceDiscountOrderTargetServiceTrackerList;
-
 	@Reference
 	private CommerceDiscountOrderTypeRelLocalService
 		_commerceDiscountOrderTypeRelLocalService;
@@ -473,9 +443,6 @@ public class CommerceDiscountIndexer extends BaseIndexer<CommerceDiscount> {
 
 	@Reference
 	private CommerceDiscountTargetRegistry _commerceDiscountTargetRegistry;
-
-	@Reference
-	private CommerceOrderLocalService _commerceOrderLocalService;
 
 	@Reference
 	private CPDefinitionLocalService _cpDefinitionLocalService;

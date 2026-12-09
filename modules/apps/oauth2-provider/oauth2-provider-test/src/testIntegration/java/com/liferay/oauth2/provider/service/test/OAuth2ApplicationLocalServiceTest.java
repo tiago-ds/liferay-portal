@@ -6,17 +6,20 @@
 package com.liferay.oauth2.provider.service.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
+import com.liferay.oauth2.provider.configuration.OAuth2ProviderApplicationHeadlessServerConfiguration;
 import com.liferay.oauth2.provider.constants.GrantType;
 import com.liferay.oauth2.provider.model.OAuth2Application;
 import com.liferay.oauth2.provider.service.OAuth2ApplicationLocalService;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.configuration.test.util.ConfigurationTestUtil;
+import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.model.User;
-import com.liferay.portal.kernel.module.util.SystemBundleUtil;
+import com.liferay.portal.kernel.security.pwd.PasswordEncryptorUtil;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
+import com.liferay.portal.kernel.test.util.BundleContextTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
@@ -36,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.After;
 import org.junit.Assert;
@@ -47,6 +51,8 @@ import org.junit.runner.RunWith;
 
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
+import org.osgi.service.cm.Configuration;
+import org.osgi.service.cm.ConfigurationAdmin;
 
 /**
  * @author Christopher Kian
@@ -61,8 +67,11 @@ public class OAuth2ApplicationLocalServiceTest {
 
 	@Before
 	public void setUp() throws Exception {
-		_serviceRegistration = _bundleContext.registerService(
-			SecretProvider.class, new TestSecretProvider(),
+		BundleContext bundleContext = BundleContextTestUtil.getBundleContext(
+			OAuth2ApplicationLocalServiceTest.class);
+
+		_serviceRegistration = bundleContext.registerService(
+			SecretProvider.class, _testSecretProvider,
 			HashMapDictionaryBuilder.<String, Object>put(
 				"secret.provider.id", _PROVIDER_ID
 			).build());
@@ -72,7 +81,7 @@ public class OAuth2ApplicationLocalServiceTest {
 			HashMapDictionaryBuilder.<String, Object>put(
 				"companySecretProviderId", _PROVIDER_ID
 			).put(
-				"systemSecretProviderId", _PROVIDER_ID
+				"systemSecretProviderId", RandomTestUtil.randomString()
 			).build());
 
 		_user = UserTestUtil.addUser();
@@ -88,50 +97,446 @@ public class OAuth2ApplicationLocalServiceTest {
 
 	@Test
 	public void testGetPlaintextClientSecret() throws Exception {
-		try (AutoCloseable autoCloseable =
-				ReflectionTestUtil.setFieldValueWithAutoCloseable(
-					PropsValues.class, "FIPS_ENABLED", true)) {
-
-			String clientSecret = RandomTestUtil.randomString();
-
-			_oAuth2Application = _addOAuth2Application(clientSecret);
-
-			Assert.assertEquals(
-				clientSecret,
-				_oAuth2ApplicationLocalService.getPlaintextClientSecret(
-					_oAuth2Application));
-
-			String storedClientSecret = _oAuth2Application.getClientSecret();
-
-			Assert.assertTrue(
-				storedClientSecret,
-				KeyReferenceUtil.isKeyReference(storedClientSecret));
-		}
+		_testGetPlaintextClientSecret();
+		_testGetPlaintextClientSecretWhenDisabled();
+		_testGetPlaintextClientSecretWhenSecretProviderIsNotConfigured();
 	}
 
 	@Test
-	public void testGetPlaintextClientSecretWhenDisabled() throws Exception {
+	public void testUpdateOAuth2Application() throws Exception {
 		String clientSecret = RandomTestUtil.randomString();
 
-		_oAuth2Application = _addOAuth2Application(clientSecret);
+		OAuth2Application oAuth2Application = _addOAuth2Application(
+			"client_secret_post", clientSecret);
 
-		Assert.assertEquals(clientSecret, _oAuth2Application.getClientSecret());
+		oAuth2Application =
+			_oAuth2ApplicationLocalService.updateOAuth2Application(
+				oAuth2Application.getOAuth2ApplicationId(),
+				oAuth2Application.getOAuth2ApplicationScopeAliasesId(),
+				oAuth2Application.getAllowedGrantTypesList(),
+				oAuth2Application.getClientAuthenticationMethod(),
+				oAuth2Application.getClientCredentialUserId(),
+				oAuth2Application.getClientId(),
+				oAuth2Application.getClientProfile(), null,
+				oAuth2Application.getDescription(),
+				oAuth2Application.getFeaturesList(),
+				oAuth2Application.getHomePageURL(),
+				oAuth2Application.getIconFileEntryId(),
+				oAuth2Application.getJwks(), oAuth2Application.getName(),
+				oAuth2Application.getPrivacyPolicyURL(),
+				oAuth2Application.getRedirectURIsList(),
+				oAuth2Application.isRememberDevice(),
+				oAuth2Application.isTrustedApplication());
+
 		Assert.assertEquals(
 			clientSecret,
 			_oAuth2ApplicationLocalService.getPlaintextClientSecret(
-				_oAuth2Application));
+				oAuth2Application));
+
+		_oAuth2ApplicationLocalService.deleteOAuth2Application(
+			oAuth2Application);
 	}
 
-	private OAuth2Application _addOAuth2Application(String clientSecret)
+	@Test
+	public void testVerifyClientSecret() throws Exception {
+		_testVerifyClientSecret();
+		_testVerifyClientSecretWithAnalyticsCloud();
+		_testVerifyClientSecretWithBlankClientSecret();
+		_testVerifyClientSecretWithClientSecretJWT();
+		_testVerifyClientSecretWithHeadlessServerClientExtension();
+		_testVerifyClientSecretWithPlaintextClientSecret();
+		_testVerifyClientSecretWithSecretProviderClientSecret();
+		_testVerifyClientSecretWithShortClientSecret();
+	}
+
+	private OAuth2Application _addOAuth2Application(
+			String clientAuthenticationMethod, String clientSecret)
 		throws Exception {
 
 		return _oAuth2ApplicationLocalService.addOAuth2Application(
 			TestPropsValues.getCompanyId(), _user.getUserId(),
 			_user.getFullName(),
 			ListUtil.fromArray(GrantType.CLIENT_CREDENTIALS),
-			"client_secret_post", _user.getUserId(), null, 0, clientSecret,
-			null, null, null, 0, null, RandomTestUtil.randomString(), null,
-			null, false, null, false, new ServiceContext());
+			clientAuthenticationMethod, _user.getUserId(), null, 0,
+			clientSecret, null, null, null, 0, null,
+			RandomTestUtil.randomString(), null, null, false, null, false,
+			new ServiceContext());
+	}
+
+	private void _assertVerifyClientSecretKeepsPlaintext(
+			String clientSecret, OAuth2Application oAuth2Application)
+		throws Exception {
+
+		Assert.assertTrue(
+			_oAuth2ApplicationLocalService.verifyClientSecret(
+				oAuth2Application.getCompanyId(),
+				oAuth2Application.getClientId(), clientSecret));
+
+		oAuth2Application = _oAuth2ApplicationLocalService.getOAuth2Application(
+			oAuth2Application.getOAuth2ApplicationId());
+
+		Assert.assertEquals(
+			clientSecret,
+			_oAuth2ApplicationLocalService.getPlaintextClientSecret(
+				oAuth2Application));
+	}
+
+	private OAuth2Application _fetchOAuth2Application(
+			String externalReferenceCode)
+		throws Exception {
+
+		for (int i = 0; i < 100; i++) {
+			OAuth2Application oAuth2Application =
+				_oAuth2ApplicationLocalService.
+					fetchOAuth2ApplicationByExternalReferenceCode(
+						externalReferenceCode, TestPropsValues.getCompanyId());
+
+			if (oAuth2Application != null) {
+				return oAuth2Application;
+			}
+
+			TimeUnit.MILLISECONDS.sleep(100);
+		}
+
+		return null;
+	}
+
+	private void _testGetPlaintextClientSecret() throws Exception {
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PropsValues.class, "FIPS_ENABLED", true)) {
+
+			String clientSecret = RandomTestUtil.randomString(14);
+
+			OAuth2Application oAuth2Application = _addOAuth2Application(
+				"client_secret_jwt", clientSecret);
+
+			Assert.assertEquals(
+				clientSecret,
+				_oAuth2ApplicationLocalService.getPlaintextClientSecret(
+					oAuth2Application));
+
+			Assert.assertTrue(
+				oAuth2Application.getClientSecret(),
+				KeyReferenceUtil.isKeyReference(
+					oAuth2Application.getClientSecret()));
+
+			_oAuth2ApplicationLocalService.deleteOAuth2Application(
+				oAuth2Application);
+		}
+	}
+
+	private void _testGetPlaintextClientSecretWhenDisabled() throws Exception {
+		String clientSecret = RandomTestUtil.randomString();
+
+		OAuth2Application oAuth2Application = _addOAuth2Application(
+			"client_secret_post", clientSecret);
+
+		Assert.assertEquals(clientSecret, oAuth2Application.getClientSecret());
+		Assert.assertEquals(
+			clientSecret,
+			_oAuth2ApplicationLocalService.getPlaintextClientSecret(
+				oAuth2Application));
+
+		_oAuth2ApplicationLocalService.deleteOAuth2Application(
+			oAuth2Application);
+	}
+
+	private void _testGetPlaintextClientSecretWhenSecretProviderIsNotConfigured()
+		throws Exception {
+
+		ConfigurationTestUtil.deleteConfiguration(
+			_KEY_MANAGER_CUSTOM_PROFILE_CONFIGURATION_PID);
+
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PropsValues.class, "FIPS_ENABLED", true)) {
+
+			String clientSecret = RandomTestUtil.randomString(14);
+
+			OAuth2Application oAuth2Application = _addOAuth2Application(
+				"client_secret_jwt", clientSecret);
+
+			Assert.assertEquals(
+				clientSecret, oAuth2Application.getClientSecret());
+			Assert.assertEquals(
+				clientSecret,
+				_oAuth2ApplicationLocalService.getPlaintextClientSecret(
+					oAuth2Application));
+
+			_oAuth2ApplicationLocalService.deleteOAuth2Application(
+				oAuth2Application);
+		}
+	}
+
+	private void _testVerifyClientSecret() throws Exception {
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PropsValues.class, "FIPS_ENABLED", true)) {
+
+			String clientSecret = RandomTestUtil.randomString(14);
+
+			OAuth2Application oAuth2Application = _addOAuth2Application(
+				"client_secret_post", clientSecret);
+
+			Assert.assertEquals(
+				"PBKDF2WithHmacSHA256/256/600000",
+				PasswordEncryptorUtil.getEncryptedPasswordAlgorithmSettings(
+					oAuth2Application.getClientSecret()));
+			Assert.assertNull(
+				_oAuth2ApplicationLocalService.getPlaintextClientSecret(
+					oAuth2Application));
+			Assert.assertFalse(
+				_oAuth2ApplicationLocalService.verifyClientSecret(
+					oAuth2Application.getCompanyId(),
+					oAuth2Application.getClientId(),
+					RandomTestUtil.randomString()));
+			Assert.assertTrue(
+				_oAuth2ApplicationLocalService.verifyClientSecret(
+					oAuth2Application.getCompanyId(),
+					oAuth2Application.getClientId(), clientSecret));
+
+			_oAuth2ApplicationLocalService.deleteOAuth2Application(
+				oAuth2Application);
+		}
+	}
+
+	private void _testVerifyClientSecretWithAnalyticsCloud() throws Exception {
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PropsValues.class, "FIPS_ENABLED", true)) {
+
+			String clientSecret = RandomTestUtil.randomString(14);
+
+			OAuth2Application oAuth2Application =
+				_oAuth2ApplicationLocalService.addOrUpdateOAuth2Application(
+					"ANALYTICS-CLOUD", _user.getUserId(), _user.getFullName(),
+					ListUtil.fromArray(GrantType.CLIENT_CREDENTIALS),
+					"client_secret_post", _user.getUserId(), null, 0,
+					clientSecret, null, null, null, 0, null,
+					RandomTestUtil.randomString(), null, null, false, null,
+					false, new ServiceContext());
+
+			_assertVerifyClientSecretKeepsPlaintext(
+				clientSecret, oAuth2Application);
+
+			_oAuth2ApplicationLocalService.deleteOAuth2Application(
+				oAuth2Application.getOAuth2ApplicationId());
+		}
+	}
+
+	private void _testVerifyClientSecretWithBlankClientSecret()
+		throws Exception {
+
+		OAuth2Application oAuth2Application = _addOAuth2Application(
+			"client_secret_post", RandomTestUtil.randomString());
+
+		oAuth2Application.setClientSecret(StringPool.BLANK);
+
+		oAuth2Application =
+			_oAuth2ApplicationLocalService.updateOAuth2Application(
+				oAuth2Application);
+
+		Assert.assertFalse(
+			_oAuth2ApplicationLocalService.verifyClientSecret(
+				oAuth2Application.getCompanyId(),
+				oAuth2Application.getClientId(), StringPool.BLANK));
+
+		_oAuth2ApplicationLocalService.deleteOAuth2Application(
+			oAuth2Application);
+	}
+
+	private void _testVerifyClientSecretWithClientSecretJWT() throws Exception {
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PropsValues.class, "FIPS_ENABLED", true)) {
+
+			String clientSecret = RandomTestUtil.randomString(14);
+
+			OAuth2Application oAuth2Application = _addOAuth2Application(
+				"client_secret_jwt", clientSecret);
+
+			_assertVerifyClientSecretKeepsPlaintext(
+				clientSecret, oAuth2Application);
+
+			_oAuth2ApplicationLocalService.deleteOAuth2Application(
+				oAuth2Application.getOAuth2ApplicationId());
+		}
+	}
+
+	private void _testVerifyClientSecretWithHeadlessServerClientExtension()
+		throws Exception {
+
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PropsValues.class, "FIPS_ENABLED", true)) {
+
+			String externalReferenceCode = RandomTestUtil.randomString();
+
+			Configuration configuration =
+				_configurationAdmin.getFactoryConfiguration(
+					OAuth2ProviderApplicationHeadlessServerConfiguration.class.
+						getName(),
+					externalReferenceCode, StringPool.QUESTION);
+
+			ConfigurationTestUtil.saveConfiguration(
+				configuration,
+				HashMapDictionaryBuilder.<String, Object>put(
+					"_portalK8sConfigMapModifier.cardinality.minimum", 0
+				).put(
+					"baseURL", "http://" + RandomTestUtil.randomString()
+				).put(
+					"companyId", TestPropsValues.getCompanyId()
+				).build());
+
+			try {
+				OAuth2Application oAuth2Application = _fetchOAuth2Application(
+					externalReferenceCode);
+
+				_assertVerifyClientSecretKeepsPlaintext(
+					_oAuth2ApplicationLocalService.getPlaintextClientSecret(
+						oAuth2Application),
+					oAuth2Application);
+			}
+			finally {
+				ConfigurationTestUtil.deleteConfiguration(configuration);
+			}
+		}
+	}
+
+	private void _testVerifyClientSecretWithPlaintextClientSecret()
+		throws Exception {
+
+		String clientSecret = RandomTestUtil.randomString(14);
+
+		OAuth2Application oAuth2Application = _addOAuth2Application(
+			"client_secret_post", clientSecret);
+
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PropsValues.class, "FIPS_ENABLED", true)) {
+
+			Assert.assertFalse(
+				_oAuth2ApplicationLocalService.verifyClientSecret(
+					oAuth2Application.getCompanyId(),
+					oAuth2Application.getClientId(),
+					RandomTestUtil.randomString()));
+
+			oAuth2Application =
+				_oAuth2ApplicationLocalService.getOAuth2Application(
+					oAuth2Application.getOAuth2ApplicationId());
+
+			Assert.assertEquals(
+				clientSecret, oAuth2Application.getClientSecret());
+			Assert.assertTrue(
+				_oAuth2ApplicationLocalService.verifyClientSecret(
+					oAuth2Application.getCompanyId(),
+					oAuth2Application.getClientId(), clientSecret));
+
+			oAuth2Application =
+				_oAuth2ApplicationLocalService.getOAuth2Application(
+					oAuth2Application.getOAuth2ApplicationId());
+
+			Assert.assertEquals(
+				"PBKDF2WithHmacSHA256/256/600000",
+				PasswordEncryptorUtil.getEncryptedPasswordAlgorithmSettings(
+					oAuth2Application.getClientSecret()));
+			Assert.assertTrue(
+				_oAuth2ApplicationLocalService.verifyClientSecret(
+					oAuth2Application.getCompanyId(),
+					oAuth2Application.getClientId(), clientSecret));
+		}
+
+		_oAuth2ApplicationLocalService.deleteOAuth2Application(
+			oAuth2Application);
+	}
+
+	private void _testVerifyClientSecretWithSecretProviderClientSecret()
+		throws Exception {
+
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PropsValues.class, "FIPS_ENABLED", true)) {
+
+			String clientSecret = RandomTestUtil.randomString(14);
+
+			OAuth2Application oAuth2Application = _addOAuth2Application(
+				"client_secret_jwt", clientSecret);
+
+			KeyReference keyReference = KeyReferenceUtil.toKeyReference(
+				oAuth2Application.getClientSecret());
+
+			oAuth2Application =
+				_oAuth2ApplicationLocalService.updateOAuth2Application(
+					oAuth2Application.getOAuth2ApplicationId(),
+					oAuth2Application.getOAuth2ApplicationScopeAliasesId(),
+					oAuth2Application.getAllowedGrantTypesList(),
+					"client_secret_post",
+					oAuth2Application.getClientCredentialUserId(),
+					oAuth2Application.getClientId(),
+					oAuth2Application.getClientProfile(), null,
+					oAuth2Application.getDescription(),
+					oAuth2Application.getFeaturesList(),
+					oAuth2Application.getHomePageURL(),
+					oAuth2Application.getIconFileEntryId(),
+					oAuth2Application.getJwks(), oAuth2Application.getName(),
+					oAuth2Application.getPrivacyPolicyURL(),
+					oAuth2Application.getRedirectURIsList(),
+					oAuth2Application.isRememberDevice(),
+					oAuth2Application.isTrustedApplication());
+
+			List<String> secretIdentifiers =
+				_testSecretProvider.getSecretIdentifiers(
+					oAuth2Application.getCompanyId());
+
+			Assert.assertTrue(
+				secretIdentifiers.contains(keyReference.getIdentifier()));
+
+			Assert.assertTrue(
+				_oAuth2ApplicationLocalService.verifyClientSecret(
+					oAuth2Application.getCompanyId(),
+					oAuth2Application.getClientId(), clientSecret));
+
+			secretIdentifiers = _testSecretProvider.getSecretIdentifiers(
+				oAuth2Application.getCompanyId());
+
+			Assert.assertFalse(
+				secretIdentifiers.contains(keyReference.getIdentifier()));
+
+			_oAuth2ApplicationLocalService.deleteOAuth2Application(
+				oAuth2Application.getOAuth2ApplicationId());
+		}
+	}
+
+	private void _testVerifyClientSecretWithShortClientSecret()
+		throws Exception {
+
+		String clientSecret = RandomTestUtil.randomString(13);
+
+		OAuth2Application oAuth2Application = _addOAuth2Application(
+			"client_secret_post", clientSecret);
+
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PropsValues.class, "FIPS_ENABLED", true)) {
+
+			try {
+				_addOAuth2Application("client_secret_post", clientSecret);
+
+				Assert.fail();
+			}
+			catch (PortalException portalException) {
+				Assert.assertEquals(
+					"Client secret must be at least 14 bytes in FIPS mode",
+					portalException.getMessage());
+			}
+
+			_assertVerifyClientSecretKeepsPlaintext(
+				clientSecret, oAuth2Application);
+		}
+
+		_oAuth2ApplicationLocalService.deleteOAuth2Application(
+			oAuth2Application);
 	}
 
 	private static final String _KEY_MANAGER_CUSTOM_PROFILE_CONFIGURATION_PID =
@@ -140,16 +545,15 @@ public class OAuth2ApplicationLocalServiceTest {
 
 	private static final String _PROVIDER_ID = "test-oauth2-secret";
 
-	private static final BundleContext _bundleContext =
-		SystemBundleUtil.getBundleContext();
-
-	@DeleteAfterTestRun
-	private OAuth2Application _oAuth2Application;
+	@Inject
+	private ConfigurationAdmin _configurationAdmin;
 
 	@Inject
 	private OAuth2ApplicationLocalService _oAuth2ApplicationLocalService;
 
 	private ServiceRegistration<SecretProvider> _serviceRegistration;
+	private final TestSecretProvider _testSecretProvider =
+		new TestSecretProvider();
 
 	@DeleteAfterTestRun
 	private User _user;

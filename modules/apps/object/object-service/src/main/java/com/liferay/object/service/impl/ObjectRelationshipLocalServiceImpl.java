@@ -15,9 +15,12 @@ import com.liferay.object.definition.util.ObjectDefinitionThreadLocal;
 import com.liferay.object.definition.util.ObjectDefinitionUtil;
 import com.liferay.object.exception.DuplicateObjectRelationshipException;
 import com.liferay.object.exception.DuplicateObjectRelationshipExternalReferenceCodeException;
+import com.liferay.object.exception.NoSuchObjectEntryException;
 import com.liferay.object.exception.NoSuchObjectRelationshipException;
 import com.liferay.object.exception.ObjectDefinitionScopeException;
 import com.liferay.object.exception.ObjectEntryGroupIdException;
+import com.liferay.object.exception.ObjectFieldDBColumnNameException;
+import com.liferay.object.exception.ObjectFieldNameException;
 import com.liferay.object.exception.ObjectRelationshipDeletionTypeException;
 import com.liferay.object.exception.ObjectRelationshipEdgeException;
 import com.liferay.object.exception.ObjectRelationshipNameException;
@@ -26,7 +29,9 @@ import com.liferay.object.exception.ObjectRelationshipReverseException;
 import com.liferay.object.exception.ObjectRelationshipSystemException;
 import com.liferay.object.exception.ObjectRelationshipTypeException;
 import com.liferay.object.internal.dao.db.ObjectDBManagerUtil;
-import com.liferay.object.internal.info.collection.provider.RelatedInfoCollectionProviderFactory;
+import com.liferay.object.internal.info.collection.provider.ManyToManyObjectRelationshipRelatedInfoCollectionProvider;
+import com.liferay.object.internal.info.collection.provider.OneToManyObjectRelationshipRelatedInfoCollectionProvider;
+import com.liferay.object.internal.info.collection.provider.OneToOneObjectRelationshipRelatedInfoCollectionProvider;
 import com.liferay.object.model.ObjectDefinition;
 import com.liferay.object.model.ObjectEntry;
 import com.liferay.object.model.ObjectEntryTable;
@@ -65,16 +70,22 @@ import com.liferay.petra.sql.dsl.Column;
 import com.liferay.petra.sql.dsl.DSLQueryFactoryUtil;
 import com.liferay.petra.sql.dsl.expression.Predicate;
 import com.liferay.petra.sql.dsl.query.DSLQuery;
+import com.liferay.petra.string.CharPool;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.aop.AopService;
 import com.liferay.portal.kernel.dao.jdbc.CurrentConnection;
 import com.liferay.portal.kernel.dao.orm.FinderCacheUtil;
+import com.liferay.portal.kernel.exception.NoSuchModelException;
 import com.liferay.portal.kernel.exception.PortalException;
+import com.liferay.portal.kernel.feature.flag.FeatureFlagManagerUtil;
+import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.license.util.App;
 import com.liferay.portal.kernel.license.util.LicenseManagerUtil;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
+import com.liferay.portal.kernel.model.PersistedModel;
+import com.liferay.portal.kernel.model.ShardedModel;
 import com.liferay.portal.kernel.model.SystemEventConstants;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.model.WorkflowInstanceLink;
@@ -167,6 +178,25 @@ public class ObjectRelationshipLocalServiceImpl
 			externalReferenceCode, 0L, user.getCompanyId(),
 			objectDefinitionId1);
 
+		String objectFieldRelationshipType = objectField.getRelationshipType();
+
+		if (Validator.isNull(objectFieldRelationshipType)) {
+			objectFieldRelationshipType =
+				ObjectRelationshipConstants.TYPE_ONE_TO_MANY;
+		}
+		else if (!Objects.equals(
+					objectFieldRelationshipType,
+					ObjectRelationshipConstants.TYPE_ONE_TO_MANY) &&
+				 (!Objects.equals(
+					 objectFieldRelationshipType,
+					 ObjectRelationshipConstants.TYPE_ONE_TO_ONE) ||
+				  !FeatureFlagManagerUtil.isEnabled(
+					  user.getCompanyId(), "LPD-108620"))) {
+
+			throw new ObjectRelationshipTypeException(
+				"Invalid type " + objectFieldRelationshipType);
+		}
+
 		String objectFieldName = objectField.getName();
 
 		return _addObjectRelationship(
@@ -176,8 +206,7 @@ public class ObjectRelationshipLocalServiceImpl
 			0, ObjectRelationshipConstants.DELETION_TYPE_PREVENT, null, false,
 			LocalizedMapUtil.getLocalizedMap(externalReferenceCode),
 			objectFieldName.split(StringPool.UNDERLINE)[1], false,
-			objectField.isSystem(),
-			ObjectRelationshipConstants.TYPE_ONE_TO_MANY, objectField);
+			objectField.isSystem(), objectFieldRelationshipType, objectField);
 	}
 
 	@Override
@@ -199,6 +228,8 @@ public class ObjectRelationshipLocalServiceImpl
 		ObjectDefinition objectDefinition2 =
 			_objectDefinitionPersistence.findByPrimaryKey(
 				objectRelationship.getObjectDefinitionId2());
+
+		_validateObjectEntryId(objectDefinition2, primaryKey2);
 
 		if (Objects.equals(
 				objectDefinition1.getScope(), objectDefinition2.getScope()) &&
@@ -1223,6 +1254,11 @@ public class ObjectRelationshipLocalServiceImpl
 				ObjectRelationshipUtil.getObjectRelationshipFieldName(
 					objectDefinition1, name);
 		}
+		else {
+			_validateObjectFieldDBColumnName(dbColumnName);
+			_validateObjectFieldName(
+				objectDefinition1, objectDefinition2, dbColumnName, name);
+		}
 
 		_validateRelationshipName(dbColumnName, name);
 
@@ -1270,15 +1306,6 @@ public class ObjectRelationshipLocalServiceImpl
 			DynamicObjectDefinitionTableUtil.getAlterTableAddColumnSQL(
 				dbTableName, objectField.getBusinessType(),
 				objectField.getDBColumnName(), "Long"));
-
-		if (!objectDefinition2.isUnmodifiableSystemObject()) {
-			runSQL(
-				DynamicObjectDefinitionTableUtil.
-					getInsertMissingExtensionTableRowsSQL(
-						dbTableName,
-						objectDefinition2.getPKObjectFieldDBColumnName(),
-						objectDefinition2.getDBTableName()));
-		}
 
 		_objectEntryPersistence.clearCache();
 
@@ -1464,6 +1491,44 @@ public class ObjectRelationshipLocalServiceImpl
 
 		return objectRelationshipLocalService.updateObjectRelationship(
 			objectRelationship);
+	}
+
+	private RelatedInfoItemCollectionProvider
+		_createRelatedInfoItemCollectionProvider(
+			ObjectDefinition objectDefinition1,
+			ObjectDefinition objectDefinition2,
+			ObjectRelationship objectRelationship) {
+
+		if (objectDefinition2.isUnmodifiableSystemObject()) {
+			return null;
+		}
+
+		if (Objects.equals(
+				objectRelationship.getType(),
+				ObjectRelationshipConstants.TYPE_MANY_TO_MANY)) {
+
+			return new ManyToManyObjectRelationshipRelatedInfoCollectionProvider(
+				_language, objectDefinition1, objectDefinition2,
+				_objectEntryLocalService, objectRelationship);
+		}
+		else if (Objects.equals(
+					objectRelationship.getType(),
+					ObjectRelationshipConstants.TYPE_ONE_TO_MANY)) {
+
+			return new OneToManyObjectRelationshipRelatedInfoCollectionProvider(
+				_language, objectDefinition1, objectDefinition2,
+				_objectEntryLocalService, objectRelationship);
+		}
+		else if (Objects.equals(
+					objectRelationship.getType(),
+					ObjectRelationshipConstants.TYPE_ONE_TO_ONE)) {
+
+			return new OneToOneObjectRelationshipRelatedInfoCollectionProvider(
+				_language, objectDefinition1, objectDefinition2,
+				_objectEntryLocalService, objectRelationship);
+		}
+
+		return null;
 	}
 
 	private void _deleteObjectFields(
@@ -1702,7 +1767,7 @@ public class ObjectRelationshipLocalServiceImpl
 		}
 
 		RelatedInfoItemCollectionProvider relatedInfoItemCollectionProvider =
-			_relatedInfoCollectionProviderFactory.create(
+			_createRelatedInfoItemCollectionProvider(
 				objectDefinition1, objectDefinition2, objectRelationship);
 
 		if (relatedInfoItemCollectionProvider == null) {
@@ -1815,13 +1880,15 @@ public class ObjectRelationshipLocalServiceImpl
 		}
 
 		if (!Objects.equals(
-				type, ObjectRelationshipConstants.TYPE_ONE_TO_MANY)) {
+				type, ObjectRelationshipConstants.TYPE_ONE_TO_MANY) &&
+			!Objects.equals(
+				type, ObjectRelationshipConstants.TYPE_ONE_TO_ONE)) {
 
 			throw new ObjectRelationshipEdgeException(
-				"Object relationship must be one to many to be an edge of a " +
-					"root context",
-				"object-relationship-must-be-one-to-many-to-be-an-edge-of-a-" +
-					"root-context");
+				"Object relationship must have a relationship object field " +
+					"to be an edge of a root context",
+				"object-relationship-must-have-a-relationship-object-field-" +
+					"to-be-an-edge-of-a-root-context");
 		}
 
 		if (objectDefinition1.getObjectDefinitionId() ==
@@ -2112,12 +2179,78 @@ public class ObjectRelationshipLocalServiceImpl
 					getSystemObjectDefinitionManager(
 						objectDefinition.getName());
 
-			systemObjectDefinitionManager.getBaseModelExternalReferenceCode(
-				primaryKey);
+			PersistedModel persistedModel =
+				systemObjectDefinitionManager.getPersistedModel(primaryKey);
+
+			if ((persistedModel instanceof ShardedModel shardedModel) &&
+				(shardedModel.getCompanyId() !=
+					objectDefinition.getCompanyId())) {
+
+				throw new NoSuchModelException(
+					StringBundler.concat(
+						"No ", objectDefinition.getShortName(),
+						" exists with the primary key ", primaryKey));
+			}
 		}
 		else {
-			_objectEntryPersistence.findByPrimaryKey(primaryKey);
+			ObjectEntry objectEntry = _objectEntryPersistence.findByPrimaryKey(
+				primaryKey);
+
+			if (objectEntry.getObjectDefinitionId() !=
+					objectDefinition.getObjectDefinitionId()) {
+
+				throw new NoSuchObjectEntryException(
+					StringBundler.concat(
+						"No ", objectDefinition.getShortName(),
+						" object entry exists with the primary key ",
+						primaryKey));
+			}
 		}
+	}
+
+	private void _validateObjectFieldDBColumnName(
+			String objectFieldDBColumnName)
+		throws PortalException {
+
+		for (char c : objectFieldDBColumnName.toCharArray()) {
+			if (!Validator.isChar(c) && !Validator.isDigit(c) &&
+				(c != CharPool.UNDERLINE)) {
+
+				throw new ObjectFieldDBColumnNameException(
+					"DB column name must only contain letters, digits, and " +
+						"underscores");
+			}
+		}
+	}
+
+	private void _validateObjectFieldName(
+			ObjectDefinition objectDefinition1,
+			ObjectDefinition objectDefinition2, String objectFieldName,
+			String objectRelationshipName)
+		throws PortalException {
+
+		if (objectFieldName.equals(objectRelationshipName)) {
+			throw new ObjectFieldNameException.
+				MustNotBeEqualToObjectRelationshipName(
+					objectDefinition1.getShortName());
+		}
+
+		ObjectRelationship objectRelationship =
+			objectRelationshipLocalService.
+				fetchObjectRelationshipByObjectDefinitionId(
+					objectDefinition2.getObjectDefinitionId(), objectFieldName);
+
+		if (objectRelationship == null) {
+			return;
+		}
+
+		ObjectDefinition objectDefinition3 =
+			_objectDefinitionPersistence.findByPrimaryKey(
+				objectRelationship.getObjectDefinitionId1());
+
+		throw new ObjectFieldNameException.
+			MustNotBeEqualToObjectRelationshipName(
+				objectDefinition3.getShortName());
 	}
 
 	private void _validateParameterObjectFieldId(
@@ -2197,6 +2330,18 @@ public class ObjectRelationshipLocalServiceImpl
 					"Parameter object field ID " + parameterObjectFieldId +
 						" does not belong to a relationship object field");
 			}
+			else if (FeatureFlagManagerUtil.isEnabled(
+						objectField.getCompanyId(), "LPD-108620") &&
+					 !Objects.equals(
+						 objectField.getRelationshipType(),
+						 ObjectRelationshipConstants.TYPE_ONE_TO_MANY)) {
+
+				throw new ObjectRelationshipParameterObjectFieldIdException(
+					StringBundler.concat(
+						"Parameter object field ID ", parameterObjectFieldId,
+						" does not belong to a one to many relationship ",
+						"object field"));
+			}
 		}
 	}
 
@@ -2250,6 +2395,14 @@ public class ObjectRelationshipLocalServiceImpl
 			ObjectDefinition objectDefinition2, String name,
 			long parameterObjectFieldId, String type)
 		throws PortalException {
+
+		if (StringUtil.equals(
+				type, ObjectRelationshipConstants.TYPE_ONE_TO_ONE) &&
+			!FeatureFlagManagerUtil.isEnabled(
+				objectDefinition1.getCompanyId(), "LPD-108620")) {
+
+			throw new ObjectRelationshipTypeException("Invalid type " + type);
+		}
 
 		Set<String> defaultObjectRelationshipTypes =
 			ObjectRelationshipUtil.getDefaultObjectRelationshipTypes();
@@ -2312,6 +2465,9 @@ public class ObjectRelationshipLocalServiceImpl
 	private CurrentConnection _currentConnection;
 
 	@Reference
+	private Language _language;
+
+	@Reference
 	private ObjectActionPersistence _objectActionPersistence;
 
 	@Reference
@@ -2347,10 +2503,6 @@ public class ObjectRelationshipLocalServiceImpl
 
 	@Reference
 	private ObjectLayoutTabLocalService _objectLayoutTabLocalService;
-
-	@Reference
-	private RelatedInfoCollectionProviderFactory
-		_relatedInfoCollectionProviderFactory;
 
 	private final Map<String, ServiceRegistration<?>> _serviceRegistrations =
 		new ConcurrentHashMap<>();

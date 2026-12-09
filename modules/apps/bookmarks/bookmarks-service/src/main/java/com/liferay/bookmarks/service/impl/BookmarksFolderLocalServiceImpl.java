@@ -243,31 +243,8 @@ public class BookmarksFolderLocalServiceImpl
 	}
 
 	@Override
-	public List<BookmarksFolder> getCompanyFolders(
-		long companyId, int start, int end) {
-
-		return bookmarksFolderPersistence.findByCompanyId(
-			companyId, start, end);
-	}
-
-	@Override
-	public int getCompanyFoldersCount(long companyId) {
-		return bookmarksFolderPersistence.countByCompanyId(companyId);
-	}
-
-	@Override
 	public BookmarksFolder getFolder(long folderId) throws PortalException {
 		return bookmarksFolderPersistence.findByPrimaryKey(folderId);
-	}
-
-	@Override
-	public List<BookmarksFolder> getFolders(long groupId) {
-		return bookmarksFolderPersistence.findByGroupId(groupId);
-	}
-
-	@Override
-	public List<BookmarksFolder> getFolders(long groupId, long parentFolderId) {
-		return bookmarksFolderPersistence.findByG_P(groupId, parentFolderId);
 	}
 
 	@Override

@@ -6,8 +6,6 @@ import {RangeKeyTimeRanges} from 'shared/util/constants';
 import {RangeSelectors} from 'shared/types';
 import {TrendClassification} from 'segment/types';
 
-jest.unmock('react-dom');
-
 const buildRangeSelectors = (
 	rangeKey: RangeKeyTimeRanges,
 	rangeStart = '',
@@ -55,10 +53,10 @@ describe('OverviewSection', () => {
 		);
 
 		expect(getByText('OVERVIEW')).toBeInTheDocument();
-		expect(getByText('Campaigns')).toBeInTheDocument();
-		expect(getByText('Accounts Touched')).toBeInTheDocument();
-		expect(getByText('Pipeline Value')).toBeInTheDocument();
-		expect(getByText('Closed Won')).toBeInTheDocument();
+		expect(getByText(/^campaigns$/i)).toBeInTheDocument();
+		expect(getByText(/^accounts touched$/i)).toBeInTheDocument();
+		expect(getByText(/^pipeline value$/i)).toBeInTheDocument();
+		expect(getByText(/^closed won$/i)).toBeInTheDocument();
 	});
 
 	it('should leave the range to the page selector rather than the header', () => {
@@ -177,7 +175,7 @@ describe('OverviewSection', () => {
 		[RangeKeyTimeRanges.Last7Days, 'vs. Last 7 Days'],
 		[RangeKeyTimeRanges.Last90Days, 'vs. Last 90 Days'],
 		[RangeKeyTimeRanges.LastYear, 'vs. Last 365 Days'],
-		[RangeKeyTimeRanges.Last24Hours, 'vs. Last 1 Days'],
+		[RangeKeyTimeRanges.Last24Hours, 'vs. Last 24 Hours'],
 		[RangeKeyTimeRanges.Yesterday, 'vs. Last 1 Days'],
 	])('should name the window of range key %s', (rangeKey, trendLabel) => {
 		const {container} = render(

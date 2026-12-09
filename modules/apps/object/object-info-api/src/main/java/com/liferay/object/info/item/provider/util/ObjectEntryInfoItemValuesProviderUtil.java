@@ -13,6 +13,7 @@ import com.liferay.info.field.InfoField;
 import com.liferay.info.field.InfoFieldValue;
 import com.liferay.info.field.type.ActionInfoFieldType;
 import com.liferay.info.field.type.ImageInfoFieldType;
+import com.liferay.info.field.type.InfoFieldType;
 import com.liferay.info.field.type.TextInfoFieldType;
 import com.liferay.info.field.type.URLInfoFieldType;
 import com.liferay.info.item.ClassPKInfoItemIdentifier;
@@ -102,9 +103,25 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 				return null;
 			}
 
-			return InfoLocalizedValue.function(
-				locale -> friendlyURLEntry.getUrlTitle(
-					LocaleUtil.toLanguageId(locale)));
+			InfoLocalizedValue.Builder<String> builder =
+				InfoLocalizedValue.<String>builder(
+				).defaultLocale(
+					LocaleUtil.fromLanguageId(
+						friendlyURLEntry.getDefaultLanguageId())
+				);
+
+			Map<String, String> languageIdToURLTitleMap =
+				friendlyURLEntry.getLanguageIdToUrlTitleMap();
+
+			for (Map.Entry<String, String> entry :
+					languageIdToURLTitleMap.entrySet()) {
+
+				builder.value(
+					LocaleUtil.fromLanguageId(entry.getKey()),
+					entry.getValue());
+			}
+
+			return builder.build();
 		}
 		catch (PortalException portalException) {
 			if (_log.isDebugEnabled()) {
@@ -148,17 +165,18 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 				value = values.get(objectField.getI18nObjectFieldName());
 			}
 
-			_addInfoFieldValue(
-				defaultLanguageId, dlAppLocalService, dlURLHelper,
-				infoFieldValues, listTypeEntryLocalService, objectDefinition,
-				objectEntryLocalService, objectEntryService, objectField,
-				objectFieldInfoFieldConverter,
-				ObjectField.class.getSimpleName(),
-				objectRelationshipLocalService, serviceBuilderObjectEntry,
-				themeDisplay, value);
-
 			if (!objectField.compareBusinessType(
 					ObjectFieldConstants.BUSINESS_TYPE_RELATIONSHIP)) {
+
+				_addInfoFieldValue(
+					defaultLanguageId, dlAppLocalService, dlURLHelper,
+					infoFieldValues, listTypeEntryLocalService,
+					objectDefinition, objectEntryLocalService,
+					objectEntryService, objectField,
+					objectFieldInfoFieldConverter,
+					ObjectField.class.getSimpleName(),
+					objectRelationshipLocalService, serviceBuilderObjectEntry,
+					themeDisplay, value);
 
 				continue;
 			}
@@ -167,6 +185,11 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 				objectRelationshipLocalService.
 					fetchObjectRelationshipByObjectFieldId2(
 						objectField.getObjectFieldId());
+
+			_addRelationshipInfoFieldValue(
+				infoFieldValues, objectEntryLocalService, objectField,
+				objectFieldInfoFieldConverter,
+				ObjectField.class.getSimpleName(), objectRelationship, value);
 
 			ObjectDefinition relatedSystemObjectDefinition = null;
 			com.liferay.object.model.ObjectEntry
@@ -199,6 +222,8 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 					objectRelationship, relatedSystemObjectDefinition,
 					serviceBuilderRelatedObjectEntry);
 
+			String namespace = ObjectEntryInfoItemUtil.getInfoFieldNamespace(
+				parentObjectDefinition, objectRelationship);
 			ObjectEntry objectEntry = ObjectEntryInfoItemUtil.getObjectEntry(
 				parentObjectDefinition, objectEntryManagerRegistry,
 				objectScopeProviderRegistry, serviceBuilderRelatedObjectEntry,
@@ -223,10 +248,6 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 					continue;
 				}
 
-				String namespace =
-					ObjectEntryInfoItemUtil.getInfoFieldNamespace(
-						parentObjectDefinition, objectRelationship);
-
 				value = properties.get(relatedObjectField.getName());
 
 				if (relatedObjectField.isLocalized()) {
@@ -242,26 +263,26 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 					objectFieldInfoFieldConverter, namespace,
 					objectRelationshipLocalService,
 					serviceBuilderRelatedObjectEntry, themeDisplay, value);
-
-				infoFieldValues.add(
-					new InfoFieldValue<>(
-						ObjectEntryInfoItemFields.getFriendlyURLInfoField(
-							parentObjectDefinition.
-								isEnableFriendlyURLCustomization(),
-							objectRelationship.getName(), namespace),
-						() -> {
-							if (objectEntry == null) {
-								return null;
-							}
-
-							return getFriendlyURLInfoFieldValue(
-								portal.getClassNameId(
-									parentObjectDefinition.getClassName()),
-								friendlyURLEntryLocalService,
-								GetterUtil.getLong(
-									values.get(objectField.getName())));
-						}));
 			}
+
+			infoFieldValues.add(
+				new InfoFieldValue<>(
+					ObjectEntryInfoItemFields.getFriendlyURLInfoField(
+						parentObjectDefinition.
+							isEnableFriendlyURLCustomization(),
+						objectRelationship.getName(), namespace),
+					() -> {
+						if (objectEntry == null) {
+							return null;
+						}
+
+						return getFriendlyURLInfoFieldValue(
+							portal.getClassNameId(
+								parentObjectDefinition.getClassName()),
+							friendlyURLEntryLocalService,
+							GetterUtil.getLong(
+								values.get(objectField.getName())));
+					}));
 		}
 
 		if (!objectDefinition.isDefaultStorageType()) {
@@ -371,9 +392,12 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 
 		Object infoFieldValue = null;
 
-		Locale locale = LocaleUtil.getSiteDefault();
+		Locale locale = null;
 
-		if (themeDisplay != null) {
+		if (themeDisplay == null) {
+			locale = LocaleUtil.getSiteDefault();
+		}
+		else {
 			locale = themeDisplay.getLocale();
 		}
 
@@ -587,89 +611,41 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 				if (fileURLSupplier != null) {
 					infoFieldValues.add(
 						new InfoFieldValue<>(
-							InfoField.builder(
-							).infoFieldType(
-								ImageInfoFieldType.INSTANCE
-							).namespace(
-								objectFieldNamespace
-							).name(
-								objectField.getObjectFieldId() + "#fileURL"
-							).labelInfoLocalizedValue(
-								InfoLocalizedValue.localize(
-									ObjectEntryInfoItemFields.class, "file-url")
-							).build(),
+							_getAttachmentInfoField(
+								ImageInfoFieldType.INSTANCE, "file-url",
+								"fileURL", objectFieldNamespace, objectField),
 							fileURLSupplier));
 				}
 
 				infoFieldValues.add(
 					new InfoFieldValue<>(
-						InfoField.builder(
-						).infoFieldType(
-							URLInfoFieldType.INSTANCE
-						).namespace(
-							objectFieldNamespace
-						).name(
-							objectField.getObjectFieldId() + "#downloadURL"
-						).labelInfoLocalizedValue(
-							InfoLocalizedValue.localize(
-								ObjectEntryInfoItemFields.class, "download-url")
-						).build(),
+						_getAttachmentInfoField(
+							URLInfoFieldType.INSTANCE, "download-url",
+							"downloadURL", objectFieldNamespace, objectField),
 						downloadURLSupplier));
 				infoFieldValues.add(
 					new InfoFieldValue<>(
-						InfoField.builder(
-						).infoFieldType(
-							TextInfoFieldType.INSTANCE
-						).namespace(
-							objectFieldNamespace
-						).name(
-							objectField.getObjectFieldId() + "#fileName"
-						).labelInfoLocalizedValue(
-							InfoLocalizedValue.localize(
-								ObjectEntryInfoItemFields.class, "file-name")
-						).build(),
+						_getAttachmentInfoField(
+							TextInfoFieldType.INSTANCE, "file-name", "fileName",
+							objectFieldNamespace, objectField),
 						fileNameInfoFieldValue));
 				infoFieldValues.add(
 					new InfoFieldValue<>(
-						InfoField.builder(
-						).infoFieldType(
-							TextInfoFieldType.INSTANCE
-						).namespace(
-							objectFieldNamespace
-						).name(
-							objectField.getObjectFieldId() + "#mimeType"
-						).labelInfoLocalizedValue(
-							InfoLocalizedValue.localize(
-								ObjectEntryInfoItemFields.class, "mime-type")
-						).build(),
+						_getAttachmentInfoField(
+							TextInfoFieldType.INSTANCE, "mime-type", "mimeType",
+							objectFieldNamespace, objectField),
 						mimeTypeInfoFieldValue));
 				infoFieldValues.add(
 					new InfoFieldValue<>(
-						InfoField.builder(
-						).infoFieldType(
-							ImageInfoFieldType.INSTANCE
-						).namespace(
-							objectFieldNamespace
-						).name(
-							objectField.getObjectFieldId() + "#previewURL"
-						).labelInfoLocalizedValue(
-							InfoLocalizedValue.localize(
-								ObjectEntryInfoItemFields.class, "preview-url")
-						).build(),
+						_getAttachmentInfoField(
+							ImageInfoFieldType.INSTANCE, "preview-url",
+							"previewURL", objectFieldNamespace, objectField),
 						previewURLSupplier));
 				infoFieldValues.add(
 					new InfoFieldValue<>(
-						InfoField.builder(
-						).infoFieldType(
-							TextInfoFieldType.INSTANCE
-						).namespace(
-							objectFieldNamespace
-						).name(
-							objectField.getObjectFieldId() + "#size"
-						).labelInfoLocalizedValue(
-							InfoLocalizedValue.localize(
-								ObjectEntryInfoItemFields.class, "size")
-						).build(),
+						_getAttachmentInfoField(
+							TextInfoFieldType.INSTANCE, "size", "size",
+							objectFieldNamespace, objectField),
 						sizeInfoFieldValue));
 			}
 			catch (Exception exception) {
@@ -684,6 +660,47 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 				objectFieldInfoFieldConverter.getInfoField(
 					false, objectFieldNamespace, objectField),
 				GetterUtil.getObject(infoFieldValue, StringPool.BLANK)));
+	}
+
+	private static void _addRelationshipInfoFieldValue(
+			List<InfoFieldValue<Object>> infoFieldValues,
+			ObjectEntryLocalService objectEntryLocalService,
+			ObjectField objectField,
+			ObjectFieldInfoFieldConverter objectFieldInfoFieldConverter,
+			String objectFieldNamespace, ObjectRelationship objectRelationship,
+			Object value)
+		throws Exception {
+
+		if (value == null) {
+			infoFieldValues.add(
+				new InfoFieldValue<>(
+					objectFieldInfoFieldConverter.getInfoField(
+						false, objectFieldNamespace, objectField,
+						objectRelationship),
+					StringPool.BLANK));
+
+			return;
+		}
+
+		UnsafeSupplierValue<Object, RuntimeException> unsafeSupplierValue =
+			new UnsafeSupplierValue<>(
+				() -> {
+					if (GetterUtil.getLong(value) == 0) {
+						return StringPool.BLANK;
+					}
+
+					return GetterUtil.getObject(
+						_getKeyValuePair(
+							objectEntryLocalService, objectRelationship, value),
+						StringPool.BLANK);
+				});
+
+		infoFieldValues.add(
+			new InfoFieldValue<>(
+				objectFieldInfoFieldConverter.getInfoField(
+					false, objectFieldNamespace, objectField,
+					objectRelationship),
+				unsafeSupplierValue::getValue));
 	}
 
 	private static String _getAttachmentDownloadURL(
@@ -731,6 +748,24 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 		return builder.build();
 	}
 
+	private static <T extends InfoFieldType> InfoField<T>
+		_getAttachmentInfoField(
+			T infoFieldType, String labelKey, String name, String namespace,
+			ObjectField objectField) {
+
+		return InfoField.builder(
+		).infoFieldType(
+			infoFieldType
+		).namespace(
+			namespace
+		).name(
+			objectField.getObjectFieldId() + StringPool.POUND + name
+		).labelInfoLocalizedValue(
+			InfoLocalizedValue.localize(
+				ObjectEntryInfoItemFields.class, labelKey)
+		).build();
+	}
+
 	private static KeyLocalizedLabelPair _getKeyLocalizedLabelPair(
 		ListTypeEntryLocalService listTypeEntryLocalService, Object object,
 		ObjectField objectField) {
@@ -765,6 +800,28 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 			).values(
 				listTypeEntry.getNameMap()
 			).build());
+	}
+
+	private static Object _getKeyValuePair(
+		ObjectEntryLocalService objectEntryLocalService,
+		ObjectRelationship objectRelationship, Object value) {
+
+		try {
+			return new KeyValuePair(
+				String.valueOf(value),
+				objectEntryLocalService.getTitleValue(
+					objectRelationship.getObjectDefinitionId1(),
+					GetterUtil.getLong(value)));
+		}
+		catch (Exception exception) {
+			if (_log.isDebugEnabled()) {
+				_log.debug(exception);
+
+				return null;
+			}
+		}
+
+		return value;
 	}
 
 	private static ObjectDefinition _getParentObjectDefinition(
@@ -949,9 +1006,7 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 		else if (objectField.compareBusinessType(
 					ObjectFieldConstants.BUSINESS_TYPE_RELATIONSHIP)) {
 
-			long primaryKey = GetterUtil.getLong(value);
-
-			if (primaryKey == 0) {
+			if (GetterUtil.getLong(value) == 0) {
 				return null;
 			}
 
@@ -960,20 +1015,8 @@ public class ObjectEntryInfoItemValuesProviderUtil {
 					fetchObjectRelationshipByObjectFieldId2(
 						objectField.getObjectFieldId());
 
-			try {
-				return new KeyValuePair(
-					String.valueOf(value),
-					objectEntryLocalService.getTitleValue(
-						objectRelationship.getObjectDefinitionId1(),
-						primaryKey));
-			}
-			catch (Exception exception) {
-				if (_log.isDebugEnabled()) {
-					_log.debug(exception);
-
-					return null;
-				}
-			}
+			return _getKeyValuePair(
+				objectEntryLocalService, objectRelationship, value);
 		}
 
 		return value;

@@ -27,14 +27,13 @@ create index IX_F35DC382 on SegmentsExperience (groupId, plid, segmentsEntryERC[
 create unique index IX_8ED0881E on SegmentsExperience (groupId, plid, segmentsExperienceKey[$COLUMN_LENGTH:75$], ctCollectionId);
 create index IX_2C43E1D2 on SegmentsExperience (groupId, segmentsEntryERC[$COLUMN_LENGTH:75$], segmentsEntryScopeERC[$COLUMN_LENGTH:75$]);
 create unique index IX_E606CEB8 on SegmentsExperience (groupId, uuid_[$COLUMN_LENGTH:75$], ctCollectionId);
-create index IX_544A601C on SegmentsExperience (segmentsEntryERC[$COLUMN_LENGTH:75$], segmentsEntryScopeERC[$COLUMN_LENGTH:75$]);
+create index IX_4C61BA8C on SegmentsExperience (segmentsEntryERC[$COLUMN_LENGTH:75$], segmentsEntryScopeERC[$COLUMN_LENGTH:75$], companyId);
 create index IX_42071D24 on SegmentsExperience (uuid_[$COLUMN_LENGTH:75$]);
 
 create unique index IX_5CB505A9 on SegmentsExperiment (groupId, segmentsExperienceId, plid, ctCollectionId);
 create unique index IX_9749F869 on SegmentsExperiment (groupId, segmentsExperimentKey[$COLUMN_LENGTH:75$], ctCollectionId);
-create unique index IX_451FEC8B on SegmentsExperiment (groupId, uuid_[$COLUMN_LENGTH:75$], ctCollectionId);
 create index IX_127B4FCF on SegmentsExperiment (segmentsExperimentKey[$COLUMN_LENGTH:75$]);
-create index IX_2701CFF1 on SegmentsExperiment (uuid_[$COLUMN_LENGTH:75$]);
+create unique index IX_9B420837 on SegmentsExperiment (uuid_[$COLUMN_LENGTH:75$], groupId, ctCollectionId);
 
 create index IX_A96BB95B on SegmentsExperimentRel (segmentsExperienceId);
 create unique index IX_9EDCFAE5 on SegmentsExperimentRel (segmentsExperimentId, segmentsExperienceId, ctCollectionId);

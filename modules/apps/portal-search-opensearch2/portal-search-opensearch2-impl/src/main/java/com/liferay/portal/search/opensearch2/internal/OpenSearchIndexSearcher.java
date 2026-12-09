@@ -92,22 +92,7 @@ public class OpenSearchIndexSearcher extends BaseIndexSearcher {
 		stopWatch.start();
 
 		try {
-			int end = searchContext.getEnd();
 			int start = searchContext.getStart();
-
-			SearchRequest searchRequest = _getSearchRequest(searchContext);
-
-			Integer from = searchRequest.getFrom();
-			Integer size = searchRequest.getSize();
-
-			if ((from == null) && (size != null)) {
-				end = size;
-				start = 0;
-			}
-			else if ((from != null) && (size != null)) {
-				end = from + size;
-				start = from;
-			}
 
 			if (start == QueryUtil.ALL_POS) {
 				start = 0;
@@ -115,6 +100,8 @@ public class OpenSearchIndexSearcher extends BaseIndexSearcher {
 			else if (start < 0) {
 				throw new IllegalArgumentException("Invalid start " + start);
 			}
+
+			int end = searchContext.getEnd();
 
 			if (end == QueryUtil.ALL_POS) {
 				end = GetterUtil.getInteger(
@@ -130,6 +117,8 @@ public class OpenSearchIndexSearcher extends BaseIndexSearcher {
 			if ((end - start) > maxResultWindow) {
 				end = start + maxResultWindow;
 			}
+
+			SearchRequest searchRequest = _getSearchRequest(searchContext);
 
 			SearchResponseBuilder searchResponseBuilder =
 				_getSearchResponseBuilder(searchContext);
@@ -478,6 +467,16 @@ public class OpenSearchIndexSearcher extends BaseIndexSearcher {
 		return message;
 	}
 
+	private Integer _getFacetSampleSize(Integer facetSampleSize) {
+		if (facetSampleSize == null) {
+			return null;
+		}
+
+		return Math.min(
+			facetSampleSize,
+			_openSearchConfigurationWrapper.trackTotalHitsLimit());
+	}
+
 	private String[] _getIndexes(
 		SearchContext searchContext, SearchRequest searchRequest) {
 
@@ -521,7 +520,7 @@ public class OpenSearchIndexSearcher extends BaseIndexSearcher {
 			return null;
 		}
 
-		return searchHitList.get(searchHitList.size() - 1);
+		return searchHitList.getLast();
 	}
 
 	private SearchRequest _getSearchRequest(SearchContext searchContext) {
@@ -591,6 +590,8 @@ public class OpenSearchIndexSearcher extends BaseIndexSearcher {
 		baseSearchRequest.addComplexQueryParts(
 			searchRequest.getComplexQueryParts());
 		baseSearchRequest.setExplain(searchRequest.isExplain());
+		baseSearchRequest.setFacetSampleSize(
+			_getFacetSampleSize(searchRequest.getFacetSampleSize()));
 		baseSearchRequest.setHighlight(searchRequest.getHighlight());
 		baseSearchRequest.setIncludeResponseString(
 			searchRequest.isIncludeResponseString());

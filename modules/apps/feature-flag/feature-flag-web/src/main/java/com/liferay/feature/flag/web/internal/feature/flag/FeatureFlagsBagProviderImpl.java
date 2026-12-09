@@ -10,6 +10,7 @@ import com.liferay.feature.flag.web.internal.model.DependencyAwareFeatureFlag;
 import com.liferay.feature.flag.web.internal.model.FeatureFlagImpl;
 import com.liferay.feature.flag.web.internal.model.LanguageAwareFeatureFlag;
 import com.liferay.feature.flag.web.internal.model.PreferenceAwareFeatureFlag;
+import com.liferay.osgi.service.tracker.collections.ActivationScope;
 import com.liferay.osgi.service.tracker.collections.EagerServiceTrackerCustomizer;
 import com.liferay.osgi.service.tracker.collections.map.ServiceTrackerMap;
 import com.liferay.osgi.service.tracker.collections.map.ServiceTrackerMapFactory;
@@ -30,6 +31,7 @@ import com.liferay.portal.kernel.module.framework.ModuleServiceLifecycle;
 import com.liferay.portal.kernel.module.framework.service.IdentifiableOSGiService;
 import com.liferay.portal.kernel.module.framework.service.IdentifiableOSGiServiceUtil;
 import com.liferay.portal.kernel.service.CompanyLocalService;
+import com.liferay.portal.kernel.service.PortalPreferencesLocalService;
 import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.ListUtil;
@@ -53,7 +55,6 @@ import java.util.function.Predicate;
 
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceReference;
-import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
@@ -127,8 +128,12 @@ public class FeatureFlagsBagProviderImpl
 
 	@Activate
 	protected void activate(BundleContext bundleContext) {
-		_serviceRegistration = bundleContext.registerService(
-			IdentifiableOSGiService.class, this, null);
+		_featureFlagPreferencesManager = new FeatureFlagPreferencesManager(
+			_portalPreferencesLocalService);
+
+		_activationScope.add(
+			bundleContext.registerService(
+				IdentifiableOSGiService.class, this, null));
 
 		_initSystemFeatureFlags(false);
 
@@ -143,32 +148,31 @@ public class FeatureFlagsBagProviderImpl
 			}
 		}
 
-		_serviceTrackerMap = ServiceTrackerMapFactory.openMultiValueMap(
-			bundleContext, FeatureFlagListener.class, null,
-			(serviceReference, emitter) -> {
-				List<String> keys = _getFeatureFlagKeys(serviceReference);
+		_serviceTrackerMap = _activationScope.add(
+			ServiceTrackerMapFactory.openMultiValueMap(
+				bundleContext, FeatureFlagListener.class, null,
+				(serviceReference, emitter) -> {
+					List<String> keys = _getFeatureFlagKeys(serviceReference);
 
-				if (keys == null) {
-					_log.error(
-						"No feature flag keys specified for " +
-							serviceReference);
+					if (keys == null) {
+						_log.error(
+							"No feature flag keys specified for " +
+								serviceReference);
 
-					return;
-				}
+						return;
+					}
 
-				for (String key : keys) {
-					emitter.emit(key);
-				}
-			},
-			new FeatureFlagListenerEagerServiceTrackerCustomizer(
-				bundleContext));
+					for (String key : keys) {
+						emitter.emit(key);
+					}
+				},
+				new FeatureFlagListenerEagerServiceTrackerCustomizer(
+					bundleContext)));
 	}
 
 	@Deactivate
 	protected void deactivate() {
-		_serviceTrackerMap.close();
-
-		_serviceRegistration.unregister();
+		_activationScope.close();
 	}
 
 	private static void _setEnabled(
@@ -406,15 +410,15 @@ public class FeatureFlagsBagProviderImpl
 		FeatureFlagsBagProviderImpl.class, "_setEnabled", long.class,
 		String.class, boolean.class, String.class);
 
+	private final ActivationScope _activationScope = new ActivationScope();
+
 	@Reference
 	private ClusterExecutor _clusterExecutor;
 
 	@Reference
 	private CompanyLocalService _companyLocalService;
 
-	@Reference
 	private FeatureFlagPreferencesManager _featureFlagPreferencesManager;
-
 	private final Properties _featureFlagProperties = PropsUtil.getProperties(
 		FeatureFlagConstants.PORTAL_PROPERTY_KEY_FEATURE_FLAG +
 			StringPool.PERIOD,
@@ -428,7 +432,9 @@ public class FeatureFlagsBagProviderImpl
 	@Reference(target = ModuleServiceLifecycle.PORTAL_INITIALIZED)
 	private ModuleServiceLifecycle _moduleServiceLifecycle;
 
-	private ServiceRegistration<IdentifiableOSGiService> _serviceRegistration;
+	@Reference
+	private PortalPreferencesLocalService _portalPreferencesLocalService;
+
 	private ServiceTrackerMap<String, List<FeatureFlagListener>>
 		_serviceTrackerMap;
 	private final Set<String> _systemFeatureFlags = new HashSet<>();

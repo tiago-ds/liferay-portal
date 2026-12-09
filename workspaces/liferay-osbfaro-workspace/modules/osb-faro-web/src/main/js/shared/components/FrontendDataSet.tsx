@@ -5,14 +5,15 @@ import FaroConstants, {RangeKeyTimeRanges} from 'shared/util/constants';
 import Label from '@clayui/label';
 import Loading from 'shared/components/Loading';
 import React, {lazy, Suspense, useEffect, useState} from 'react';
-import {formatUTCDate, getCustomDateFormat} from 'shared/util/date';
+import {getCustomDateFormat} from 'shared/util/date';
+import DataValue from 'shared/components/DataValue';
 import {Text} from '@clayui/core';
-import {setUriQueryValues, toRoute} from 'shared/util/router';
-import {toThousands} from 'shared/util/numbers';
+import {setUriQueryValues} from 'shared/util/url';
 
 import type {
 	EConfigInURLBehavior,
 	IFrontendDataSetProps,
+	TSort,
 } from '@liferay/frontend-data-set-web';
 
 // The data set is a webpack external the portal serves, and importing it here
@@ -103,7 +104,7 @@ export const columns = {
 		<div>
 			<p className="mb-0 text-secondary">{attributeName}</p>
 			<Text size={3} weight="semi-bold">
-				{value}
+				<DataValue value={value} />
 			</Text>
 		</div>
 	),
@@ -123,33 +124,33 @@ export const columns = {
 		</Label>
 	),
 	countRenderer: ({value}: FDSCellProps<number | undefined>) => (
-		<div>{toThousands(value ?? 0)}</div>
+		<div>
+			<DataValue type="count" value={value} />
+		</div>
 	),
 	dateRenderer: ({value}: FDSCellProps<string | number>) => (
-		<div>{value && formatUTCDate(value, getCustomDateFormat())}</div>
+		<div>
+			<DataValue
+				dateFormat={getCustomDateFormat()}
+				type="date"
+				value={value}
+			/>
+		</div>
 	),
 	nameAndLinkRenderer: ({
-		channelId,
-		groupId,
 		itemData,
 		queryValues,
-		route,
+		url,
 		value,
 	}: {
-		channelId: string;
-		groupId: string;
 		itemData: {id: string | number};
 		queryValues?: {[key: string]: any};
-		route: string;
+		url: string;
 		value: string;
 	}) => {
 		const itemTitle = value || itemData.id;
 
-		const href = toRoute(route, {
-			channelId,
-			groupId,
-			id: itemData.id,
-		});
+		const href = setUriQueryValues({id: itemData.id}, url);
 
 		return (
 			<ClayLink
@@ -160,6 +161,11 @@ export const columns = {
 			</ClayLink>
 		);
 	},
+	textRenderer: ({value}: FDSCellProps<string | number | undefined>) => (
+		<div>
+			<DataValue value={value} />
+		</div>
+	),
 };
 
 export function useSnapshots(fdsName: string, enabled = true) {
@@ -215,6 +221,59 @@ export function useSnapshots(fdsName: string, enabled = true) {
 	return snapshots;
 }
 
+interface IDefaultSort {
+	direction?: 'asc' | 'desc';
+	key: string;
+}
+
+interface IFaroFrontendDataSetProps extends IFrontendDataSetProps {
+	activeSortKey?: string | null;
+	defaultSort?: IDefaultSort;
+}
+
+// The Order menu lists only what `sorts` holds and never reads the `sortable`
+// flag of the fields, so a data set that sets `sortable` alone sorts from its
+// column headers and offers nothing in the menu. The default sort is kept even
+// when its field is not sortable, since it is still how the data is loaded.
+// The default and the active sort take the default direction, and the other
+// options start ascending, as the data set itself starts a column it sorts.
+
+const deriveSorts = (
+	views: IFrontendDataSetProps['views'],
+	{direction = 'desc', key}: IDefaultSort,
+	activeSortKey?: string | null
+): TSort[] => {
+	const fields = (views ?? []).flatMap(({schema}) =>
+		schema && 'fields' in schema && Array.isArray(schema.fields)
+			? schema.fields
+			: []
+	);
+
+	// Views often share fields, and the map keeps one entry per field name.
+
+	const labels = new Map(
+		fields.flatMap((field) =>
+			typeof field !== 'string' &&
+			typeof field.fieldName === 'string' &&
+			(field.sortable || field.fieldName === key)
+				? [[field.fieldName, field.label] as const]
+				: []
+		)
+	);
+
+	const activeKey =
+		activeSortKey && labels.has(activeSortKey) ? activeSortKey : key;
+
+	return Array.from(labels, ([fieldName, label]) => ({
+		active: fieldName === activeKey,
+		default: fieldName === key,
+		direction:
+			fieldName === key || fieldName === activeKey ? direction : 'asc',
+		key: fieldName,
+		label,
+	}));
+};
+
 /**
  * Drop-in wrapper around the @liferay/frontend-data-set-web FrontendDataSet,
  * and the single entry point for the data set across the app. The underlying
@@ -224,12 +283,17 @@ export function useSnapshots(fdsName: string, enabled = true) {
  * mounted once they are ready (the base FrontendDataSet reads `snapshots` only
  * when its reducer is initialized on mount). `configInURLBehavior` defaults to
  * OFF so the data set does not dirty the URL unless a consumer overrides it.
+ * With `defaultSort`, the sorts come from the sortable fields of the views; an
+ * explicit `sorts` still wins.
  */
 const FrontendDataSet = ({
+	activeSortKey,
 	configInURLBehavior = CONFIG_IN_URL_OFF,
+	defaultSort,
 	snapshotsEnabled = false,
+	sorts,
 	...props
-}: IFrontendDataSetProps) => {
+}: IFaroFrontendDataSetProps) => {
 	const snapshots = useSnapshots(props.id, snapshotsEnabled);
 
 	if (snapshots === null) {
@@ -249,6 +313,15 @@ const FrontendDataSet = ({
 					configInURLBehavior={configInURLBehavior}
 					snapshots={snapshots}
 					snapshotsEnabled={snapshotsEnabled}
+					sorts={
+						sorts ??
+						(defaultSort &&
+							deriveSorts(
+								props.views,
+								defaultSort,
+								activeSortKey
+							))
+					}
 				/>
 			</Suspense>
 		</PortalClayIconSpriteContext.Provider>

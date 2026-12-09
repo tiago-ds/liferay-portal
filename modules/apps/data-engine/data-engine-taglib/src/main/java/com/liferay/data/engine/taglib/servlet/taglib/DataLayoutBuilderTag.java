@@ -682,9 +682,11 @@ public class DataLayoutBuilderTag extends BaseDataLayoutBuilderTag {
 			_dataDefinitionContentTypeServiceTrackerMap.getService(contentType);
 
 		if (dataDefinitionContentType == null) {
-			dataDefinitionContentType =
-				_dataDefinitionContentTypeServiceTrackerMap.getService(
-					"default");
+			return JSONUtil.put(
+				"allowInvalidAvailableLocalesForProperty", false
+			).put(
+				"allowReferencedDataDefinitionDeletion", false
+			);
 		}
 
 		return JSONUtil.put(
@@ -724,8 +726,7 @@ public class DataLayoutBuilderTag extends BaseDataLayoutBuilderTag {
 				contentType);
 
 		if (dataLayoutBuilderDefinition == null) {
-			return _dataLayoutBuilderDefinitionserviceTrackerMap.getService(
-				"default");
+			return _defaultDataLayoutBuilderDefinition;
 		}
 
 		return dataLayoutBuilderDefinition;
@@ -1052,6 +1053,10 @@ public class DataLayoutBuilderTag extends BaseDataLayoutBuilderTag {
 	private static final Snapshot<DDMStructureLocalService>
 		_ddmStructureLocalServiceSnapshot = new Snapshot<>(
 			DataLayoutBuilderTag.class, DDMStructureLocalService.class);
+	private static final DataLayoutBuilderDefinition
+		_defaultDataLayoutBuilderDefinition =
+			new DataLayoutBuilderDefinition() {
+			};
 	private static final Snapshot<DDMFormLayoutDeserializer>
 		_jsonDDMFormLayoutDeserializerSnapshot = new Snapshot<>(
 			DataLayoutBuilderTag.class, DDMFormLayoutDeserializer.class,

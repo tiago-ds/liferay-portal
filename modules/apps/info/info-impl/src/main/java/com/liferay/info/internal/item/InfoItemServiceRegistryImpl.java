@@ -5,6 +5,7 @@
 
 package com.liferay.info.internal.item;
 
+import com.liferay.cdn.info.item.provider.InfoItemCDNCacheTagProvider;
 import com.liferay.friendly.url.info.item.provider.InfoItemFriendlyURLProvider;
 import com.liferay.friendly.url.info.item.updater.InfoItemFriendlyURLUpdater;
 import com.liferay.info.collection.provider.InfoCollectionProvider;
@@ -51,6 +52,9 @@ import com.liferay.osgi.service.tracker.collections.map.ServiceReferenceMapperFa
 import com.liferay.osgi.service.tracker.collections.map.ServiceTrackerMap;
 import com.liferay.osgi.service.tracker.collections.map.ServiceTrackerMapFactory;
 import com.liferay.petra.function.transform.TransformUtil;
+import com.liferay.petra.string.StringBundler;
+import com.liferay.portal.kernel.log.Log;
+import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.security.auth.CompanyThreadLocal;
 import com.liferay.portal.kernel.security.permission.PermissionChecker;
 import com.liferay.portal.kernel.util.ListUtil;
@@ -205,7 +209,26 @@ public class InfoItemServiceRegistryImpl implements InfoItemServiceRegistry {
 				continue;
 			}
 
-			infoItemCapability.verify(curInfoItemClassDetails.getClassName());
+			try {
+				infoItemCapability.verify(
+					curInfoItemClassDetails.getClassName());
+			}
+			catch (CapabilityVerificationException
+						capabilityVerificationException) {
+
+				if (_log.isWarnEnabled()) {
+					_log.warn(
+						StringBundler.concat(
+							"Skipping item class name ",
+							curInfoItemClassDetails.getClassName(),
+							" because info item capability ",
+							infoItemCapability.getKey(),
+							" failed verification"),
+						capabilityVerificationException);
+				}
+
+				continue;
+			}
 
 			infoItemClassDetailsList.add(curInfoItemClassDetails);
 		}
@@ -432,12 +455,16 @@ public class InfoItemServiceRegistryImpl implements InfoItemServiceRegistry {
 		return infoItemServiceTrackerMap.getService(itemClassName);
 	}
 
+	private static final Log _log = LogFactoryUtil.getLog(
+		InfoItemServiceRegistryImpl.class);
+
 	private static final Set<Class<?>> _validInfoClasses = new HashSet<>(
 		Arrays.asList(
 			InfoCollectionProvider.class, InfoCollectionTextFormatter.class,
 			InfoFilterProvider.class, InfoItemActionDetailsProvider.class,
 			InfoItemActionExecutor.class, InfoItemCapabilitiesProvider.class,
-			InfoItemCategorizationProvider.class, InfoItemCreator.class,
+			InfoItemCategorizationProvider.class,
+			InfoItemCDNCacheTagProvider.class, InfoItemCreator.class,
 			InfoItemDetailsProvider.class, InfoItemFieldValuesProvider.class,
 			InfoItemFieldValuesUpdater.class, InfoItemFormProvider.class,
 			InfoItemFormVariationsProvider.class,

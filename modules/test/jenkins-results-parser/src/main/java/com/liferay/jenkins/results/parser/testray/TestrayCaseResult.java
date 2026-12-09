@@ -41,6 +41,18 @@ public class TestrayCaseResult {
 		"dueStatus { key name }", "errors", "id", "startDate"
 	};
 
+	public void cacheTestrayCaseResultURL() {
+		try {
+			getTestrayCaseResultURL();
+		}
+		catch (RuntimeException runtimeException) {
+			System.out.println(
+				JenkinsResultsParserUtil.combine(
+					"Unable to create Testray case result '", getName(), "':\n",
+					runtimeException.getMessage()));
+		}
+	}
+
 	public TestrayAttachment getBuildResultTestrayAttachment() {
 		initTestrayAttachments();
 
@@ -535,18 +547,6 @@ public class TestrayCaseResult {
 		}
 	}
 
-	protected void cacheTestrayCaseResultURL() {
-		try {
-			getTestrayCaseResultURL();
-		}
-		catch (RuntimeException runtimeException) {
-			System.out.println(
-				JenkinsResultsParserUtil.combine(
-					"Unable to create Testray case result '", getName(), "':\n",
-					runtimeException.getMessage()));
-		}
-	}
-
 	protected synchronized void initTestrayAttachments() {
 		if (testrayAttachments != null) {
 			return;
@@ -554,7 +554,7 @@ public class TestrayCaseResult {
 
 		testrayAttachments = new TreeMap<>();
 
-		String attachments = _jsonObject.getString("attachments");
+		String attachments = _jsonObject.optString("attachments");
 
 		if (JenkinsResultsParserUtil.isNullOrEmpty(attachments)) {
 			return;

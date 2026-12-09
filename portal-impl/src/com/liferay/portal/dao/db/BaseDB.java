@@ -171,8 +171,11 @@ public abstract class BaseDB implements DB {
 	@Override
 	public void alterColumnName(
 			Connection connection, String tableName, String oldColumnName,
-			String newColumnDefinition)
+			String newColumnName)
 		throws Exception {
+
+		newColumnName = getNewColumnName(
+			newColumnName, oldColumnName, tableName);
 
 		StringBundler sb = new StringBundler(6);
 
@@ -181,7 +184,7 @@ public abstract class BaseDB implements DB {
 		sb.append(StringPool.SPACE);
 		sb.append(oldColumnName);
 		sb.append(StringPool.SPACE);
-		sb.append(newColumnDefinition);
+		sb.append(newColumnName);
 
 		runSQL(connection, sb.toString());
 	}
@@ -1169,23 +1172,9 @@ public abstract class BaseDB implements DB {
 				"Invalid alter column name statement");
 		}
 
-		String defaultValue = matcher.group(5);
-		String nullable = matcher.group(6);
-
-		if (defaultValue != null) {
-			nullable = "not null";
-		}
-		else {
-			defaultValue = StringPool.BLANK;
-
-			if (nullable == null) {
-				nullable = StringPool.BLANK;
-			}
-		}
-
 		return new String[] {
 			matcher.group(1), matcher.group(2), matcher.group(3),
-			matcher.group(4), defaultValue, StringUtil.toLowerCase(nullable)
+			StringPool.BLANK, StringPool.BLANK, StringPool.BLANK
 		};
 	}
 
@@ -1460,21 +1449,21 @@ public abstract class BaseDB implements DB {
 
 		String indexesSQLLowerCase = StringUtil.toLowerCase(indexesSQL);
 
-		String[] lines = StringUtil.splitLines(indexesSQL);
-
 		Set<String> indexNames = new HashSet<>();
 
-		for (String line : lines) {
-			if (Validator.isNull(line)) {
-				continue;
-			}
+		com.liferay.petra.string.StringUtil.forEachLine(
+			indexesSQL.trim(),
+			line -> {
+				if (Validator.isNull(line)) {
+					return;
+				}
 
-			IndexMetadata indexMetadata =
-				IndexMetadataFactoryUtil.createIndexMetadata(line);
+				IndexMetadata indexMetadata =
+					IndexMetadataFactoryUtil.createIndexMetadata(line);
 
-			indexNames.add(
-				StringUtil.toLowerCase(indexMetadata.getIndexName()));
-		}
+				indexNames.add(
+					StringUtil.toLowerCase(indexMetadata.getIndexName()));
+			});
 
 		for (Index index : indexes) {
 			String indexNameUpperCase = StringUtil.toUpperCase(
@@ -1544,6 +1533,26 @@ public abstract class BaseDB implements DB {
 
 	protected String getLongRunningQueryInfosSQL() {
 		return null;
+	}
+
+	protected String getNewColumnName(
+		String newColumnName, String oldColumnName, String tableName) {
+
+		int index = newColumnName.indexOf(CharPool.SPACE);
+
+		if (index == -1) {
+			return newColumnName;
+		}
+
+		if (_log.isWarnEnabled()) {
+			_log.warn(
+				StringBundler.concat(
+					"Ignoring column definition \"", newColumnName,
+					"\" passed as the new name of ", tableName,
+					StringPool.PERIOD, oldColumnName));
+		}
+
+		return newColumnName.substring(0, index);
 	}
 
 	protected List<QueryInfo> getQueryInfos(
@@ -1699,16 +1708,13 @@ public abstract class BaseDB implements DB {
 			_log.debug("Adding indexes");
 		}
 
-		try (UnsyncBufferedReader unsyncBufferedReader =
-				new UnsyncBufferedReader(new UnsyncStringReader(indexesSQL))) {
+		ThrowableCollector throwableCollector = new ThrowableCollector();
 
-			String sql = null;
-
-			ThrowableCollector throwableCollector = new ThrowableCollector();
-
-			while ((sql = unsyncBufferedReader.readLine()) != null) {
+		com.liferay.petra.string.StringUtil.forEachLine(
+			indexesSQL,
+			sql -> {
 				if (Validator.isNull(sql)) {
-					continue;
+					return;
 				}
 
 				int y = sql.indexOf(" on ");
@@ -1718,7 +1724,7 @@ public abstract class BaseDB implements DB {
 				String indexName = sql.substring(x + 1, y);
 
 				if (validIndexNames.contains(indexName)) {
-					continue;
+					return;
 				}
 
 				if (_log.isInfoEnabled()) {
@@ -1740,10 +1746,9 @@ public abstract class BaseDB implements DB {
 						_log.warn(exception.getMessage() + ": " + sql);
 					}
 				}
-			}
+			});
 
-			throwableCollector.rethrow();
-		}
+		throwableCollector.rethrow();
 	}
 
 	private String _applyMaxStringIndexLengthLimitation(String template) {
@@ -1765,24 +1770,17 @@ public abstract class BaseDB implements DB {
 			return matcher.replaceAll("$1");
 		}
 
-		StringBuffer sb = new StringBuffer();
+		return matcher.replaceAll(
+			matchResult -> {
+				int length = Integer.valueOf(matchResult.group(2));
 
-		while (matcher.find()) {
-			int length = Integer.valueOf(matcher.group(2));
+				if (length > stringIndexMaxLength) {
+					return limitColumnLength(
+						matchResult.group(1), stringIndexMaxLength);
+				}
 
-			if (length > stringIndexMaxLength) {
-				matcher.appendReplacement(
-					sb,
-					limitColumnLength(matcher.group(1), stringIndexMaxLength));
-			}
-			else {
-				matcher.appendReplacement(sb, matcher.group(1));
-			}
-		}
-
-		matcher.appendTail(sb);
-
-		return sb.toString();
+				return matchResult.group(1);
+			});
 	}
 
 	private List<Index> _getIndexes(Connection connection, String tableName)
@@ -1879,9 +1877,7 @@ public abstract class BaseDB implements DB {
 			"(?:(?:DEFAULT\\s+('?.*[^']'?)\\s+NOT\\s+NULL)|((?:NOT\\s+)?NULL))";
 
 		_alterColumnNamePattern = Pattern.compile(
-			StringBundler.concat(
-				"^ALTER_COLUMN_NAME\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)\\s+",
-				dataTypeRegex, "\\s*", defaultAndNullableRegex, "?;?$"),
+			"^ALTER_COLUMN_NAME\\s+(\\S+)\\s+(\\S+)\\s+([^\\s;]+);?$",
 			Pattern.CASE_INSENSITIVE);
 		_alterColumnTypePattern = Pattern.compile(
 			StringBundler.concat(

@@ -30,6 +30,11 @@ import org.junit.runner.RunWith;
 public class WorkspaceResourceTest extends BaseWorkspaceResourceTestCase {
 
 	@Override
+	protected String[] getAdditionalAssertFieldNames() {
+		return new String[] {"groupId", "name"};
+	}
+
+	@Override
 	protected Workspace testGetWorkspacesPage_addWorkspace(Workspace workspace)
 		throws Exception {
 
@@ -37,7 +42,7 @@ public class WorkspaceResourceTest extends BaseWorkspaceResourceTestCase {
 
 		FaroProject faroProject = _faroProjectLocalService.addFaroProject(
 			user.getUserId(), workspace.getName(), null, null, null, null,
-			Collections.emptyList(), null, null, null, null,
+			Collections.emptyList(), null, null, null, null, null,
 			FaroProjectConstants.STATE_READY, "{}", "UTC", null);
 
 		Role role = _roleLocalService.getRole(
@@ -50,7 +55,7 @@ public class WorkspaceResourceTest extends BaseWorkspaceResourceTestCase {
 
 		return new Workspace() {
 			{
-				setGroupId(faroProject.getGroupId());
+				setGroupId(String.valueOf(faroProject.getGroupId()));
 				setName(faroProject.getName());
 			}
 		};

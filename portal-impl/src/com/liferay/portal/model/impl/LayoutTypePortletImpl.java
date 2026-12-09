@@ -341,6 +341,10 @@ public class LayoutTypePortletImpl
 			portlets.add(portlet);
 		}
 
+		if (!_HAS_STATIC_PORTLETS) {
+			return portlets;
+		}
+
 		List<Portlet> startPortlets = getStaticPortlets(
 			PropsKeys.LAYOUT_STATIC_PORTLETS_START + columnId);
 
@@ -481,22 +485,32 @@ public class LayoutTypePortletImpl
 
 	@Override
 	public LayoutTemplate getLayoutTemplate() {
-		LayoutTemplate layoutTemplate =
-			LayoutTemplateLocalServiceUtil.getLayoutTemplate(
-				getLayoutTemplateId(), false, getThemeId());
+		String layoutTemplateId = getLayoutTemplateId();
+		String themeId = getThemeId();
 
-		if (layoutTemplate == null) {
-			layoutTemplate = new LayoutTemplateImpl(
-				StringPool.BLANK, StringPool.BLANK);
+		if (!layoutTemplateId.equals(_layoutTemplateId) ||
+			!Objects.equals(themeId, _layoutTemplateThemeId)) {
 
-			List<String> columns = new ArrayList<>(10);
-
-			for (int i = 1; i <= 10; i++) {
-				columns.add(LayoutTypePortletConstants.COLUMN_PREFIX + i);
-			}
-
-			layoutTemplate.setColumns(columns);
+			_layoutTemplate = LayoutTemplateLocalServiceUtil.getLayoutTemplate(
+				layoutTemplateId, false, themeId);
+			_layoutTemplateId = layoutTemplateId;
+			_layoutTemplateThemeId = themeId;
 		}
+
+		if (_layoutTemplate != null) {
+			return _layoutTemplate;
+		}
+
+		LayoutTemplate layoutTemplate = new LayoutTemplateImpl(
+			StringPool.BLANK, StringPool.BLANK);
+
+		List<String> columns = new ArrayList<>(10);
+
+		for (int i = 1; i <= 10; i++) {
+			columns.add(LayoutTypePortletConstants.COLUMN_PREFIX + i);
+		}
+
+		layoutTemplate.setColumns(columns);
 
 		return layoutTemplate;
 	}
@@ -1242,7 +1256,7 @@ public class LayoutTypePortletImpl
 	public void reorganizePortlets(
 		List<String> newColumns, List<String> oldColumns) {
 
-		String lastNewColumnId = newColumns.get(newColumns.size() - 1);
+		String lastNewColumnId = newColumns.getLast();
 
 		String lastNewColumnValue = getTypeSettingsProperty(lastNewColumnId);
 
@@ -1989,6 +2003,10 @@ public class LayoutTypePortletImpl
 	}
 
 	protected boolean hasStaticPortletId(String columnId, String portletId) {
+		if (!_HAS_STATIC_PORTLETS) {
+			return false;
+		}
+
 		String[] staticPortletIdsStart = getStaticPortletIds(
 			PropsKeys.LAYOUT_STATIC_PORTLETS_START + columnId);
 
@@ -2235,6 +2253,9 @@ public class LayoutTypePortletImpl
 	private boolean _enablePortletLayoutListener = true;
 	private Group _group;
 	private Layout _layoutSetPrototypeLayout;
+	private LayoutTemplate _layoutTemplate;
+	private String _layoutTemplateId;
+	private String _layoutTemplateThemeId;
 	private PortalPreferences _portalPreferences;
 	private boolean _updatePermission;
 

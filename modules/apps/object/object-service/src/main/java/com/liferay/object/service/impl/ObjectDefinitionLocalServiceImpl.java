@@ -13,6 +13,7 @@ import com.liferay.depot.constants.DepotRolesConstants;
 import com.liferay.depot.service.DepotEntryGroupRelLocalService;
 import com.liferay.depot.service.DepotEntryLocalService;
 import com.liferay.document.library.kernel.service.DLFileEntryLocalService;
+import com.liferay.document.library.text.DLFileEntryTextProvider;
 import com.liferay.exportimport.kernel.empty.model.EmptyModelManager;
 import com.liferay.exportimport.kernel.empty.model.EmptyModelManagerUtil;
 import com.liferay.fragment.cache.FragmentEntryLinkCache;
@@ -27,7 +28,6 @@ import com.liferay.object.constants.ObjectFieldConstants;
 import com.liferay.object.constants.ObjectFieldSettingConstants;
 import com.liferay.object.constants.ObjectRelationshipConstants;
 import com.liferay.object.constants.ObjectValidationRuleSettingConstants;
-import com.liferay.object.definition.security.permission.resource.util.ObjectDefinitionResourcePermissionUtil;
 import com.liferay.object.definition.setting.util.ObjectDefinitionSettingUtil;
 import com.liferay.object.definition.tree.util.ObjectDefinitionTreeUtil;
 import com.liferay.object.definition.util.ObjectDefinitionThreadLocal;
@@ -78,6 +78,7 @@ import com.liferay.object.field.business.type.ObjectFieldBusinessTypeRegistry;
 import com.liferay.object.field.setting.builder.ObjectFieldSettingBuilder;
 import com.liferay.object.field.util.ObjectFieldUtil;
 import com.liferay.object.internal.dao.db.ObjectDBManagerUtil;
+import com.liferay.object.internal.definition.security.permission.resource.util.ObjectDefinitionResourcePermissionUtil;
 import com.liferay.object.internal.deployer.InactiveObjectDefinitionDeployerUtil;
 import com.liferay.object.internal.deployer.ObjectDefinitionDeployerImpl;
 import com.liferay.object.model.ObjectAction;
@@ -144,6 +145,7 @@ import com.liferay.portal.kernel.dao.orm.RestrictionsFactoryUtil;
 import com.liferay.portal.kernel.dao.orm.Session;
 import com.liferay.portal.kernel.dependency.manager.DependencyManagerSyncUtil;
 import com.liferay.portal.kernel.exception.PortalException;
+import com.liferay.portal.kernel.feature.flag.FeatureFlagManagerUtil;
 import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.lazy.referencing.LazyReferencingThreadLocal;
 import com.liferay.portal.kernel.log.Log;
@@ -369,7 +371,6 @@ public class ObjectDefinitionLocalServiceImpl
 			systemObjectDefinitionManager.getLabelMap());
 		objectDefinition.setPluralLabelMap(
 			systemObjectDefinitionManager.getPluralLabelMap());
-		objectDefinition.setVersion(systemObjectDefinitionManager.getVersion());
 
 		objectDefinition = objectDefinitionPersistence.update(objectDefinition);
 
@@ -392,6 +393,8 @@ public class ObjectDefinitionLocalServiceImpl
 			_objectFieldPersistence.remove(oldObjectField);
 		}
 
+		boolean updateVersion = true;
+
 		for (ObjectField newObjectField : newObjectFields) {
 			ObjectField oldObjectField = _objectFieldPersistence.fetchByODI_N(
 				objectDefinition.getObjectDefinitionId(),
@@ -413,27 +416,43 @@ public class ObjectDefinitionLocalServiceImpl
 					newObjectField.isRequired(), newObjectField.isState(),
 					newObjectField.getObjectFieldSettings());
 			}
-			else {
-				if (!Objects.equals(
+			else if (!oldObjectField.isSystem()) {
+				_log.error(
+					StringBundler.concat(
+						"Unable to add system object field \"",
+						newObjectField.getName(), "\" to object definition \"",
+						objectDefinition.getName(),
+						"\" because a custom object field has the same name"));
+
+				updateVersion = false;
+			}
+			else if (!Objects.equals(
 						oldObjectField.getDBType(),
 						newObjectField.getDBType()) ||
-					!Objects.equals(
-						oldObjectField.isRequired(),
-						newObjectField.isRequired())) {
+					 !Objects.equals(
+						 oldObjectField.isRequired(),
+						 newObjectField.isRequired())) {
 
-					oldObjectField.setBusinessType(
-						newObjectField.getBusinessType());
-					oldObjectField.setDBType(newObjectField.getDBType());
-					oldObjectField.setRequired(newObjectField.isRequired());
+				oldObjectField.setBusinessType(
+					newObjectField.getBusinessType());
+				oldObjectField.setDBType(newObjectField.getDBType());
+				oldObjectField.setRequired(newObjectField.isRequired());
 
-					_objectFieldPersistence.update(oldObjectField);
-				}
+				_objectFieldPersistence.update(oldObjectField);
 			}
 		}
 
 		_addOrUpdateObjectActions(
 			userId, objectDefinition.getObjectDefinitionId(),
 			systemObjectDefinitionManager.getObjectActions());
+
+		if (updateVersion) {
+			objectDefinition.setVersion(
+				systemObjectDefinitionManager.getVersion());
+
+			objectDefinition = objectDefinitionPersistence.update(
+				objectDefinition);
+		}
 
 		return objectDefinition;
 	}
@@ -1087,17 +1106,17 @@ public class ObjectDefinitionLocalServiceImpl
 			_accountEntryLocalService, _accountEntryOrganizationRelLocalService,
 			_assetEntryLocalService, _bundleContext,
 			_depotEntryGroupRelLocalService, _depotEntryLocalService,
-			_dlFileEntryLocalService, _groupLocalService,
-			_kaleoDefinitionLocalService, _listTypeLocalService,
-			_objectActionLocalService, objectDefinitionLocalService,
-			_objectDefinitionSettingLocalService,
-			_objectEntryFolderLocalService, _objectEntryLocalService,
-			_objectEntryService, _objectFieldBusinessTypeRegistry,
-			_objectFieldLocalService, _objectFolderLocalService,
-			_objectLayoutLocalService, _objectLayoutTabLocalService,
-			_objectRelationshipLocalService, _objectScopeProviderRegistry,
-			_objectViewLocalService, _organizationLocalService, _portal,
-			_portletLocalService, _resourceActions, _userLocalService,
+			_dlFileEntryLocalService, _dlFileEntryTextProvider,
+			_groupLocalService, _kaleoDefinitionLocalService,
+			_listTypeLocalService, _objectActionLocalService,
+			objectDefinitionLocalService, _objectEntryFolderLocalService,
+			_objectEntryLocalService, _objectEntryService,
+			_objectFieldBusinessTypeRegistry, _objectFieldLocalService,
+			_objectFolderLocalService, _objectLayoutLocalService,
+			_objectLayoutTabLocalService, _objectRelationshipLocalService,
+			_objectScopeProviderRegistry, _objectViewLocalService,
+			_organizationLocalService, _portal, _portletLocalService,
+			_resourceActions, _userLocalService,
 			_resourcePermissionLocalService, _searchLocalizationHelper,
 			_sharingModelResourcePermissionConfigurator,
 			_systemEventLocalService, _textEmbeddingDocumentContributor,
@@ -1684,6 +1703,29 @@ public class ObjectDefinitionLocalServiceImpl
 			return;
 		}
 
+		if (objectDefinition.isSystem()) {
+			ObjectDefinition existingObjectDefinition =
+				objectDefinitionPersistence.fetchByC_C(
+					objectDefinition.getCompanyId(), className);
+
+			if (existingObjectDefinition != null) {
+				if (_log.isInfoEnabled()) {
+					_log.info(
+						StringBundler.concat(
+							"Object definition ",
+							objectDefinition.getExternalReferenceCode(),
+							" uses class name ",
+							objectDefinition.getClassName(),
+							" because object definition ",
+							existingObjectDefinition.getExternalReferenceCode(),
+							" uses class name ", className, " in company ",
+							objectDefinition.getCompanyId()));
+				}
+
+				return;
+			}
+		}
+
 		ObjectDefinitionSetting objectDefinitionSetting =
 			_objectDefinitionSettingPersistence.fetchByODI_N(
 				objectDefinition.getObjectDefinitionId(),
@@ -1793,9 +1835,8 @@ public class ObjectDefinitionLocalServiceImpl
 		}
 
 		for (ObjectDefinitionSetting oldObjectDefinitionSetting :
-				_objectDefinitionSettingLocalService.
-					getObjectDefinitionSettings(
-						objectDefinition.getObjectDefinitionId())) {
+				_objectDefinitionSettingPersistence.findByObjectDefinitionId(
+					objectDefinition.getObjectDefinitionId())) {
 
 			if (oldObjectDefinitionSetting.isReadOnly()) {
 				continue;
@@ -2777,8 +2818,6 @@ public class ObjectDefinitionLocalServiceImpl
 		String oldClassName = objectDefinition.getClassName();
 		boolean oldEnableObjectEntrySubscription =
 			objectDefinition.isEnableObjectEntrySubscription();
-		String oldFriendlyURLSeparator =
-			objectDefinition.getFriendlyURLSeparator();
 
 		boolean addSystemObjectFields = false;
 
@@ -2943,13 +2982,8 @@ public class ObjectDefinitionLocalServiceImpl
 				objectDefinitionLocalService.deployObjectDefinition(
 					objectDefinition);
 
-				if (!StringUtil.equals(
-						oldFriendlyURLSeparator,
-						objectDefinition.getFriendlyURLSeparator())) {
-
-					_registerTransactionCallbackForCluster(
-						_deployObjectDefinitionMethodKey, objectDefinition);
-				}
+				_registerTransactionCallbackForCluster(
+					_deployObjectDefinitionMethodKey, objectDefinition);
 			}
 
 			if (active != oldActive) {
@@ -3205,6 +3239,27 @@ public class ObjectDefinitionLocalServiceImpl
 				accountEntryRestrictedObjectFieldId);
 		}
 
+		if (FeatureFlagManagerUtil.isEnabled(
+				objectDefinition.getCompanyId(), "LPD-108620") &&
+			accountEntryRestricted &&
+			(accountEntryRestrictedObjectFieldId > 0)) {
+
+			ObjectField objectField = _objectFieldPersistence.fetchByPrimaryKey(
+				accountEntryRestrictedObjectFieldId);
+
+			if ((objectField != null) &&
+				Validator.isNotNull(objectField.getRelationshipType()) &&
+				!Objects.equals(
+					objectField.getRelationshipType(),
+					ObjectRelationshipConstants.TYPE_ONE_TO_MANY)) {
+
+				_handleException(
+					new ObjectDefinitionAccountEntryRestrictedObjectFieldIdException(),
+					"accountEntryRestrictedObjectFieldId",
+					accountEntryRestrictedObjectFieldId);
+			}
+		}
+
 		if (objectDefinition.isApproved() &&
 			objectDefinition.isAccountEntryRestricted() &&
 			!accountEntryRestricted) {
@@ -3264,17 +3319,19 @@ public class ObjectDefinitionLocalServiceImpl
 			return;
 		}
 
-		ObjectDefinition existingObjectDefinition =
-			objectDefinitionPersistence.fetchByC_C(companyId, className);
+		if (!system) {
+			ObjectDefinition existingObjectDefinition =
+				objectDefinitionPersistence.fetchByC_C(companyId, className);
 
-		if ((existingObjectDefinition != null) &&
-			(existingObjectDefinition.getObjectDefinitionId() !=
-				objectDefinitionId)) {
+			if ((existingObjectDefinition != null) &&
+				(existingObjectDefinition.getObjectDefinitionId() !=
+					objectDefinitionId)) {
 
-			_handleException(
-				new ObjectDefinitionClassNameException.MustNotBeDuplicate(
-					className),
-				"className", className);
+				_handleException(
+					new ObjectDefinitionClassNameException.MustNotBeDuplicate(
+						className),
+					"className", className);
+			}
 		}
 
 		if (!StringUtil.startsWith(
@@ -4043,7 +4100,7 @@ public class ObjectDefinitionLocalServiceImpl
 						ObjectDefinitionSettingConstants.NAME_ACCEPT_ALL_GROUPS,
 						objectDefinitionSettings))) {
 
-				return;
+				continue;
 			}
 
 			String acceptedGroupIds = ObjectDefinitionSettingUtil.getValue(
@@ -4125,6 +4182,9 @@ public class ObjectDefinitionLocalServiceImpl
 
 	@Reference
 	private DLFileEntryLocalService _dlFileEntryLocalService;
+
+	@Reference
+	private DLFileEntryTextProvider _dlFileEntryTextProvider;
 
 	@Reference
 	private EmptyModelManager _emptyModelManager;

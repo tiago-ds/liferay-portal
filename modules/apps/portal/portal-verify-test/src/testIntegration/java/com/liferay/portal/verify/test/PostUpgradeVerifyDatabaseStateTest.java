@@ -88,7 +88,7 @@ public class PostUpgradeVerifyDatabaseStateTest
 
 	@Test
 	public void testGetErrorMessages() throws Exception {
-		alterColumnName("UserTracker", "companyId", "companyId_backup LONG");
+		alterColumnName("UserTracker", "companyId", "companyId_backup");
 
 		try {
 			_testGetMessages(
@@ -102,8 +102,7 @@ public class PostUpgradeVerifyDatabaseStateTest
 					getNormalizedName("companyId")));
 		}
 		finally {
-			alterColumnName(
-				"UserTracker", "companyId_backup", "companyId LONG");
+			alterColumnName("UserTracker", "companyId_backup", "companyId");
 		}
 	}
 
@@ -129,8 +128,7 @@ public class PostUpgradeVerifyDatabaseStateTest
 
 	@Test
 	public void testVerifyPostUpgradeColumns() throws Exception {
-		alterColumnName(
-			"UserTracker", "remoteAddr", "remoteAddr_backup VARCHAR(75) null");
+		alterColumnName("UserTracker", "remoteAddr", "remoteAddr_backup");
 
 		try {
 			_testVerifyMessages(
@@ -148,9 +146,7 @@ public class PostUpgradeVerifyDatabaseStateTest
 					getNormalizedName("remoteAddr_backup")));
 		}
 		finally {
-			alterColumnName(
-				"UserTracker", "remoteAddr_backup",
-				"remoteAddr VARCHAR(75) null");
+			alterColumnName("UserTracker", "remoteAddr_backup", "remoteAddr");
 		}
 
 		alterColumnType("Address", "city", "VARCHAR(100)");
@@ -494,6 +490,23 @@ public class PostUpgradeVerifyDatabaseStateTest
 						"Module ", _BUILD_NAMESPACE,
 						" has release state upgrade failure, schema version ",
 						"1.0.0"),
+					_getMessage(logCapture, "release state"));
+			}
+
+			release.setState(ReleaseConstants.STATE_IN_PROGRESS);
+
+			release = _releaseLocalService.updateRelease(release);
+
+			try (LogCapture logCapture = LoggerTestUtil.configureLog4JLogger(
+					PostUpgradeVerifyDatabaseState.class.getName(),
+					LoggerTestUtil.ERROR)) {
+
+				testVerify();
+
+				Assert.assertEquals(
+					StringBundler.concat(
+						"Module ", _BUILD_NAMESPACE,
+						" has release state in progress, schema version 1.0.0"),
 					_getMessage(logCapture, "release state"));
 			}
 		}

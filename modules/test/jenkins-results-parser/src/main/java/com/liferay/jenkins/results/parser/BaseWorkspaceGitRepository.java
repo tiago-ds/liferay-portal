@@ -144,6 +144,12 @@ public abstract class BaseWorkspaceGitRepository
 					JenkinsResultsParserUtil.getCurrentTimeMillis()));
 		}
 
+		String branchNamePrefix = getUpstreamBranchName() + "-temp";
+
+		if (!branchName.contains(branchNamePrefix)) {
+			branchName = branchName.replaceAll(".+-temp", branchNamePrefix);
+		}
+
 		_branchName = branchName;
 
 		return _branchName;
@@ -733,6 +739,11 @@ public abstract class BaseWorkspaceGitRepository
 		LocalGitBranch baseLocalGitBranch =
 			gitWorkingDirectory.createLocalGitBranch(
 				getUpstreamBranchName(), true, getBaseBranchSHA());
+
+		if (_isUsePullRequestBaseRepository()) {
+			gitWorkingDirectory.deleteRemoteTrackingGitBranches(
+				getUpstreamBranchName());
+		}
 
 		if (_isRebase()) {
 			gitWorkingDirectory.rebase(

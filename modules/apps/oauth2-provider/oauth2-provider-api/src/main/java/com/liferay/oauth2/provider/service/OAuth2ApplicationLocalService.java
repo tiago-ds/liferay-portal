@@ -124,6 +124,9 @@ public interface OAuth2ApplicationLocalService
 			boolean trustedApplication, ServiceContext serviceContext)
 		throws PortalException;
 
+	public void checkDynamicRegistratorOAuth2Application(long companyId)
+		throws PortalException;
+
 	/**
 	 * Creates a new o auth2 application with the primary key. Does not add the o auth2 application to the database.
 	 *
@@ -137,10 +140,6 @@ public interface OAuth2ApplicationLocalService
 	 * @throws PortalException
 	 */
 	public PersistedModel createPersistedModel(Serializable primaryKeyObj)
-		throws PortalException;
-
-	public OAuth2Application deleteClientCredentialsGrant(
-			long oAuth2ApplicationId)
 		throws PortalException;
 
 	/**
@@ -181,9 +180,6 @@ public interface OAuth2ApplicationLocalService
 	 */
 	@Override
 	public PersistedModel deletePersistedModel(PersistedModel persistedModel)
-		throws PortalException;
-
-	public OAuth2Application deleteScopeAliases(long oAuth2ApplicationId)
 		throws PortalException;
 
 	@Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
@@ -416,5 +412,9 @@ public interface OAuth2ApplicationLocalService
 			List<String> scopeAliasesList)
 		throws PortalException;
 
+	public boolean verifyClientSecret(
+			long companyId, String clientId, String clientSecret)
+		throws PortalException;
+
 }
-// LIFERAY-SERVICE-BUILDER-HASH:1182387942
+// LIFERAY-SERVICE-BUILDER-HASH:632700145

@@ -82,6 +82,7 @@ import com.liferay.portal.kernel.model.ResourceAction;
 import com.liferay.portal.kernel.model.ResourceConstants;
 import com.liferay.portal.kernel.model.ResourcePermission;
 import com.liferay.portal.kernel.model.Role;
+import com.liferay.portal.kernel.model.SystemEventConstants;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.model.UserGroup;
 import com.liferay.portal.kernel.model.UserGroupRole;
@@ -454,6 +455,24 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 				GroupConstants.DEFAULT_MEMBERSHIP_RESTRICTION;
 		}
 
+		if (FeatureFlagManagerUtil.isEnabled(
+				user.getCompanyId(), "LPD-82960")) {
+
+			UnicodeProperties typeSettingsUnicodeProperties =
+				UnicodePropertiesBuilder.create(
+					true
+				).fastLoad(
+					typeSettings
+				).build();
+
+			if (GetterUtil.getBoolean(
+					typeSettingsUnicodeProperties.getProperty(
+						GroupConstants.TYPE_SETTINGS_KEY_MAINTENANCE_MODE))) {
+
+				active = false;
+			}
+		}
+
 		if (className.equals(Group.class.getName())) {
 			if (!site && (liveGroupId == 0) &&
 				!(StringUtil.startsWith(groupKey, GroupConstants.APP) ||
@@ -482,7 +501,8 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 				groupId, user.getCompanyId(), groupKey, type, site);
 		}
 
-		validateInheritContent(parentGroupId, inheritContent);
+		validateInheritContent(
+			user.getCompanyId(), groupId, inheritContent, parentGroupId);
 
 		friendlyURL = getValidatedFriendlyURL(
 			user.getCompanyId(), groupId, classNameId, classPK, friendlyURL);
@@ -1331,6 +1351,13 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 
 			_systemEventLocalService.deleteSystemEvents(group.getGroupId());
 
+			if (group.isRegularSite() && !group.isStagingGroup()) {
+				_systemEventLocalService.addSystemEvent(
+					group.getCompanyId(), group.getExternalReferenceCode(),
+					Group.class.getName(), group.getGroupId(), group.getUuid(),
+					null, SystemEventConstants.TYPE_DELETE, StringPool.BLANK);
+			}
+
 			return group;
 		}
 		finally {
@@ -1701,7 +1728,7 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 						liveGroupId);
 			}
 
-			return groups.get(groups.size() - 1);
+			return groups.getLast();
 		}
 
 		Map<Long, Long> stagingGroupIds =
@@ -1739,9 +1766,7 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 	 * @throws PortalException if a portal exception occurred
 	 */
 	@Override
-	public Group fetchUserPersonalSiteGroup(long companyId)
-		throws PortalException {
-
+	public Group fetchUserPersonalSiteGroup(long companyId) {
 		User user = _userLocalService.fetchGuestUser(companyId);
 
 		if (user == null) {
@@ -1752,11 +1777,6 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 			companyId,
 			_classNameLocalService.getClassNameId(UserPersonalSite.class),
 			user.getUserId());
-	}
-
-	@Override
-	public List<Long> getActiveGroupIds(long userId) {
-		return groupFinder.findByActiveGroupIds(userId);
 	}
 
 	/**
@@ -2300,25 +2320,6 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 	}
 
 	/**
-	 * Returns the number of groups that are children or the parent group and
-	 * that have at least one layout
-	 *
-	 * @param  companyId the primary key of the company
-	 * @param  parentGroupId the primary key of the parent group
-	 * @param  site whether the group is to be associated with a main site
-	 * @param  active whether to return only active groups, or only inactive
-	 *         groups
-	 * @return the number of matching groups
-	 */
-	@Override
-	public int getLayoutsGroupsCount(
-		long companyId, long parentGroupId, boolean site, boolean active) {
-
-		return groupFinder.countByLayouts(
-			companyId, parentGroupId, site, active);
-	}
-
-	/**
 	 * Returns all live groups.
 	 *
 	 * @return all live groups
@@ -2526,9 +2527,7 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 	 * @throws PortalException if a portal exception occurred
 	 */
 	@Override
-	public List<Group> getUserGroupsGroups(List<UserGroup> userGroups)
-		throws PortalException {
-
+	public List<Group> getUserGroupsGroups(List<UserGroup> userGroups) {
 		return TransformUtil.transform(
 			userGroups, userGroup -> userGroup.getGroup());
 	}
@@ -2851,42 +2850,6 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 				}
 
 			});
-	}
-
-	/**
-	 * Returns an ordered range of all the company's groups, optionally
-	 * including the user's inherited organization groups and user groups.
-	 * System and staged groups are not included.
-	 *
-	 * <p>
-	 * Useful when paginating results. Returns a maximum of <code>end -
-	 * start</code> instances. <code>start</code> and <code>end</code> are not
-	 * primary keys, they are indexes in the result set. Thus, <code>0</code>
-	 * refers to the first result in the set. Setting both <code>start</code>
-	 * and <code>end</code> to {@link QueryUtil#ALL_POS} will return the full
-	 * result set.
-	 * </p>
-	 *
-	 * @param  companyId the primary key of the company
-	 * @param  params the finder params (optionally <code>null</code>). To
-	 *         include a user's organizations, inherited organizations, and user
-	 *         groups in the search, add an entry with key
-	 *         &quot;usersGroups&quot; mapped to the user's ID and an entry with
-	 *         key &quot;inherit&quot; mapped to a non-<code>null</code> object.
-	 *         For more information see {@link
-	 *         com.liferay.portal.kernel.service.persistence.GroupFinder}.
-	 * @param  start the lower bound of the range of groups to return
-	 * @param  end the upper bound of the range of groups to return (not
-	 *         inclusive)
-	 * @return the matching groups ordered by name
-	 */
-	@Override
-	public List<Group> search(
-		long companyId, LinkedHashMap<String, Object> params, int start,
-		int end) {
-
-		return groupFinder.findByCompanyId(
-			companyId, params, start, end, new GroupNameComparator(true));
 	}
 
 	/**
@@ -3660,38 +3623,6 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 	}
 
 	/**
-	 * Returns the number of groups belonging to the parent group and immediate
-	 * organization groups that match the name and description, optionally
-	 * including the user's inherited organization groups and user groups.
-	 * System and staged groups are not included.
-	 *
-	 * @param  companyId the primary key of the company
-	 * @param  parentGroupId the primary key of the parent group
-	 * @param  name the group's name (optionally <code>null</code>)
-	 * @param  description the group's description (optionally
-	 *         <code>null</code>)
-	 * @param  params the finder params (optionally <code>null</code>). To
-	 *         include the user's inherited organization groups and user groups
-	 *         in the search, add entries having &quot;usersGroups&quot; and
-	 *         &quot;inherit&quot; as keys mapped to the the user's ID. For more
-	 *         information see {@link
-	 *         com.liferay.portal.kernel.service.persistence.GroupFinder}.
-	 * @param  andOperator whether every field must match its keywords, or just
-	 *         one field.
-	 * @return the number of matching groups
-	 */
-	@Override
-	@ThreadLocalCachable
-	public int searchCount(
-		long companyId, long parentGroupId, String name, String description,
-		LinkedHashMap<String, Object> params, boolean andOperator) {
-
-		return searchCount(
-			companyId, getClassNameIds(), parentGroupId, name, description,
-			params, andOperator);
-	}
-
-	/**
 	 * Returns the number of groups belonging to the parent group that match the
 	 * class name IDs, and keywords, optionally including the user's inherited
 	 * organization groups and user groups. System and staged groups are not
@@ -3811,38 +3742,6 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 		return searchCount(
 			companyId, classNameIds, GroupConstants.ANY_PARENT_GROUP_ID,
 			keywords, params);
-	}
-
-	/**
-	 * Returns the number of groups that match the class name IDs, name, and
-	 * description, optionally including the user's inherited organization
-	 * groups and user groups. System and staged groups are not included.
-	 *
-	 * @param  companyId the primary key of the company
-	 * @param  classNameIds the primary keys of the class names of the entities
-	 *         the groups are related to (optionally <code>null</code>)
-	 * @param  name the group's name (optionally <code>null</code>)
-	 * @param  description the group's description (optionally
-	 *         <code>null</code>)
-	 * @param  params the finder params (optionally <code>null</code>). To
-	 *         include the user's inherited organization groups and user groups
-	 *         in the search, add entries having &quot;usersGroups&quot; and
-	 *         &quot;inherit&quot; as keys mapped to the the user's ID. For more
-	 *         information see {@link
-	 *         com.liferay.portal.kernel.service.persistence.GroupFinder}.
-	 * @param  andOperator whether every field must match its keywords, or just
-	 *         one field.
-	 * @return the number of matching groups
-	 */
-	@Override
-	@ThreadLocalCachable
-	public int searchCount(
-		long companyId, long[] classNameIds, String name, String description,
-		LinkedHashMap<String, Object> params, boolean andOperator) {
-
-		return searchCount(
-			companyId, classNameIds, GroupConstants.ANY_PARENT_GROUP_ID, name,
-			description, params, andOperator);
 	}
 
 	/**
@@ -4011,20 +3910,9 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 			null, null, null, 0, 0, null);
 	}
 
-	/**
-	 * Updates the group's friendly URL.
-	 *
-	 * @param  groupId the primary key of the group
-	 * @param  friendlyURL the group's new friendlyURL (optionally
-	 *         <code>null</code>)
-	 * @return the group
-	 * @throws PortalException if a portal exception occurred
-	 */
 	@Override
-	public Group updateFriendlyURL(long groupId, String friendlyURL)
+	public Group updateFriendlyURL(Group group, String friendlyURL)
 		throws PortalException {
-
-		Group group = groupPersistence.findByPrimaryKey(groupId);
 
 		if (group.isUser()) {
 			User user = userPersistence.findByPrimaryKey(group.getClassPK());
@@ -4037,7 +3925,7 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 		}
 
 		friendlyURL = getFriendlyURL(
-			group.getCompanyId(), groupId, group.getClassNameId(),
+			group.getCompanyId(), group.getGroupId(), group.getClassNameId(),
 			group.getClassPK(), StringPool.BLANK, friendlyURL);
 
 		if (group.isUser()) {
@@ -4054,6 +3942,23 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 		group.setFriendlyURL(friendlyURL);
 
 		return groupPersistence.update(group);
+	}
+
+	/**
+	 * Updates the group's friendly URL.
+	 *
+	 * @param  groupId the primary key of the group
+	 * @param  friendlyURL the group's new friendlyURL (optionally
+	 *         <code>null</code>)
+	 * @return the group
+	 * @throws PortalException if a portal exception occurred
+	 */
+	@Override
+	public Group updateFriendlyURL(long groupId, String friendlyURL)
+		throws PortalException {
+
+		return updateFriendlyURL(
+			groupPersistence.findByPrimaryKey(groupId), friendlyURL);
 	}
 
 	@Override
@@ -4092,9 +3997,19 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 			}
 		}
 
+		String originalFriendlyURL = friendlyURL;
+
 		friendlyURL = getFriendlyURL(
 			group.getCompanyId(), groupId, classNameId, classPK,
 			StringPool.BLANK, friendlyURL);
+
+		if (group.isOrganization() && !group.isSite() &&
+			Objects.equals(originalFriendlyURL, group.getFriendlyURL()) &&
+			StringUtil.endsWith(friendlyURL, CharPool.DASH)) {
+
+			friendlyURL = StringUtil.replaceLast(
+				friendlyURL, CharPool.DASH, StringPool.BLANK);
+		}
 
 		if ((classNameId <= 0) || (type == GroupConstants.TYPE_DEPOT) ||
 			className.equals(Group.class.getName())) {
@@ -4136,6 +4051,10 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 		}
 
 		validateParentGroup(group.getGroupId(), parentGroupId);
+
+		validateInheritContent(
+			group.getCompanyId(), group.getGroupId(), inheritContent,
+			parentGroupId);
 
 		group.setParentGroupId(parentGroupId);
 		group.setTreePath(group.buildTreePath());
@@ -4179,6 +4098,13 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 			else if (!group.isMaintenanceMode() && maintenanceMode) {
 				active = false;
 			}
+		}
+
+		if (!active &&
+			(group.isCompany() || group.isControlPanel() || group.isGuest())) {
+
+			throw new RequiredGroupException.MustNotDeactivateSystemGroup(
+				group.getExternalReferenceCode());
 		}
 
 		if (group.isActive() != active) {
@@ -5110,9 +5036,7 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 		return false;
 	}
 
-	protected void reindex(long companyId, long[] userIds)
-		throws PortalException {
-
+	protected void reindex(long companyId, long[] userIds) {
 		ReindexerBridge reindexerBridge = _reindexerBridgeSnapshot.get();
 
 		reindexerBridge.reindex(companyId, User.class.getName(), userIds);
@@ -5406,7 +5330,8 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 	}
 
 	protected void validateInheritContent(
-			long parentGroupId, boolean inheritContent)
+			long companyId, long groupId, boolean inheritContent,
+			long parentGroupId)
 		throws GroupInheritContentException {
 
 		if (!inheritContent) {
@@ -5420,6 +5345,13 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 		Group parentGroup = groupPersistence.fetchByPrimaryKey(parentGroupId);
 
 		if (parentGroup.isInheritContent()) {
+			throw new GroupInheritContentException();
+		}
+
+		int count = groupPersistence.countByC_P_S_I(
+			companyId, groupId, true, true);
+
+		if (count > 0) {
 			throw new GroupInheritContentException();
 		}
 	}
@@ -5518,13 +5450,26 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 			throw remoteOptionsException;
 		}
 
+		String remoteURL = null;
+
+		try {
+			remoteURL = StagingURLHelperUtil.buildRemoteURL(
+				remoteAddress, remotePort, remotePathContext, secureConnection);
+		}
+		catch (SystemException systemException) {
+			if (systemException.getCause() instanceof
+					RemoteOptionsException remoteOptionsException) {
+
+				throw remoteOptionsException;
+			}
+
+			throw systemException;
+		}
+
 		PermissionChecker permissionChecker =
 			PermissionThreadLocal.getPermissionChecker();
 
 		User user = permissionChecker.getUser();
-
-		String remoteURL = StagingURLHelperUtil.buildRemoteURL(
-			remoteAddress, remotePort, remotePathContext, secureConnection);
 
 		HttpPrincipal httpPrincipal = new HttpPrincipal(
 			remoteURL, user.getLogin(), user.getPassword(),
@@ -5783,8 +5728,7 @@ public class GroupLocalServiceImpl extends GroupLocalServiceBaseImpl {
 	}
 
 	private List<Group> _getUserGroups(
-			long companyId, long userId, boolean inherit, int start, int end)
-		throws PortalException {
+		long companyId, long userId, boolean inherit, int start, int end) {
 
 		if (inherit) {
 			return search(

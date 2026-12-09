@@ -284,17 +284,15 @@ public class ObjectEntryTrashHandlerTest extends BaseTrashHandlerTestCase {
 			_systemEventLocalService.getSystemEvents(
 				groupId,
 				_portal.getClassNameId(objectEntry.getModelClassName()),
-				primaryKey);
-
-		Assert.assertEquals(systemEvents.toString(), 1, systemEvents.size());
+				primaryKey, SystemEventConstants.TYPE_DELETE);
 
 		SystemEvent systemEvent = systemEvents.get(0);
 
 		Assert.assertEquals(
 			objectEntry.getExternalReferenceCode(),
 			systemEvent.getClassExternalReferenceCode());
-		Assert.assertEquals(
-			SystemEventConstants.TYPE_DELETE, systemEvent.getType());
+
+		Assert.assertEquals(systemEvents.toString(), 1, systemEvents.size());
 	}
 
 	private void _testCheckEntriesWithPermissions() throws Exception {

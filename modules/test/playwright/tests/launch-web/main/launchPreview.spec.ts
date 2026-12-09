@@ -6,30 +6,37 @@
 import {Page, expect, mergeTests} from '@playwright/test';
 
 import {apiHelpersTest} from '../../../fixtures/apiHelpersTest';
+import {dataApiHelpersTest} from '../../../fixtures/dataApiHelpersTest';
 import {featureFlagsTest} from '../../../fixtures/featureFlagsTest';
 import {isolatedSiteTest} from '../../../fixtures/isolatedSiteTest';
 import {launchPagesTest} from '../../../fixtures/launchPagesTest';
 import {loginTest} from '../../../fixtures/loginTest';
+import {pageEditorPagesTest} from '../../../fixtures/pageEditorPagesTest';
 import {ApiHelpers} from '../../../helpers/ApiHelpers';
 import {LaunchEntry, LaunchSet} from '../../../helpers/LaunchApiHelper';
 import {LaunchPreviewPage} from '../../../pages/launch-web/LaunchPreviewPage';
 import {LaunchesPage} from '../../../pages/launch-web/LaunchesPage';
 import getRandomString from '../../../utils/getRandomString';
+import {normalizeRestPath} from '../../../utils/normalizeRestPath';
 import getBasicWebContentStructureId from '../../../utils/structured-content/getBasicWebContentStructureId';
 import getFragmentDefinition from '../../layout-content-page-editor-web/main/utils/getFragmentDefinition';
 import getPageDefinition from '../../layout-content-page-editor-web/main/utils/getPageDefinition';
 
 const JOURNAL_ARTICLE_CLASS_NAME = 'com.liferay.journal.model.JournalArticle';
 
+const LAYOUT_CLASS_NAME = 'com.liferay.portal.kernel.model.Layout';
+
 const test = mergeTests(
 	apiHelpersTest,
+	dataApiHelpersTest,
 	featureFlagsTest({
 		'LPD-72278': {enabled: true},
 		'LPS-178052': {enabled: true},
 	}),
 	isolatedSiteTest,
 	launchPagesTest,
-	loginTest()
+	loginTest(),
+	pageEditorPagesTest
 ).extend<{launchSetIds: number[]}>({
 	launchSetIds: async ({apiHelpers}, use) => {
 		const launchSetIds: number[] = [];
@@ -69,8 +76,14 @@ async function addWebContentPage(
 			JOURNAL_ARTICLE_CLASS_NAME
 		);
 
+	const headingId = getRandomString();
+
 	const layout = await apiHelpers.headlessDelivery.createSitePage({
 		pageDefinition: getPageDefinition([
+			getFragmentDefinition({
+				id: headingId,
+				key: 'BASIC_COMPONENT-heading',
+			}),
 			getFragmentDefinition({
 				fragmentConfig: {
 					itemSelector: {
@@ -88,7 +101,7 @@ async function addWebContentPage(
 		title: pageTitle,
 	});
 
-	return {layout, webContent};
+	return {headingId, layout, webContent};
 }
 
 function getURLParameter(url: string, name: string) {
@@ -162,21 +175,30 @@ async function expectPreview(
 }
 
 test(
-	'Previews two launches holding their own draft of a web content over the live site',
-	{tag: ['@LPD-72339', '@LPD-109351']},
-	async ({apiHelpers, launchSetIds, launchesPage, page, site}) => {
+	'Previews two launches holding their own drafts of a web content and a page over the live site',
+	{tag: ['@LPD-72339', '@LPD-109351', '@LPD-115209']},
+	async ({
+		apiHelpers,
+		launchSetIds,
+		launchesPage,
+		page,
+		pageEditorPage,
+		site,
+	}) => {
 		const pageTitle = getRandomString();
 		const title = getRandomString();
 
-		const {layout, webContent} = await addWebContentPage(
+		const {headingId, layout, webContent} = await addWebContentPage(
 			apiHelpers,
 			pageTitle,
 			site,
 			title
 		);
 
+		const liveHeading = 'Heading Example';
 		const liveText = 'Version 1.2';
 
+		const firstLaunchHeading = getRandomString();
 		const firstLaunchName = getRandomString();
 		const firstLaunchText = getRandomString();
 		const secondLaunchName = getRandomString();
@@ -265,6 +287,36 @@ test(
 			await updateDraft(firstLaunchText);
 
 			await backToLaunches.click();
+
+			await expect(launchesPage.newEntryButton).toBeVisible();
+		});
+
+		await test.step('Add the page, which makes a draft from the live page', async () => {
+			await launchesPage.addPageEntry(site.name, pageTitle);
+
+			const launchEntry = await apiHelpers.launch.getLaunchEntry(
+				firstLaunch.id,
+				LAYOUT_CLASS_NAME
+			);
+
+			expect(launchEntry.classPK).toBe(layout.id);
+			expect(launchEntry.baseVersionKey).toBe(String(layout.id));
+			expect(launchEntry.draftId).toBeGreaterThan(0);
+		});
+
+		await test.step('Edit the page draft of the first launch', async () => {
+			await launchesPage
+				.getEntryRow(pageTitle)
+				.getByRole('link', {exact: true, name: pageTitle})
+				.click();
+
+			await pageEditorPage.editTextEditable(
+				headingId,
+				'element-text',
+				firstLaunchHeading
+			);
+
+			await page.goto(firstLaunchEntriesURL);
 
 			await expect(launchesPage.newEntryButton).toBeVisible();
 		});
@@ -361,18 +413,26 @@ test(
 		let previewPage: Page;
 
 		await test.step('Preview the first launch on the page', async () => {
-			previewPage = await launchesPage.previewOnPage(pageTitle);
-
-			expect(previewPage.url()).toContain(
-				`previewLaunchSetId=${firstLaunch.id}`
+			previewPage = await launchesPage.previewOnPage(
+				site.name,
+				pageTitle
 			);
+
 			expect(previewPage.url()).toContain('p_l_mode=preview');
+			expect(previewPage.url()).toContain(
+				`p_launch_set_id=${firstLaunch.id}`
+			);
+			expect(previewPage.url()).toContain('p_launch_set_mode=preview');
 
 			await expectPreview(previewPage, {
-				hidden: [liveText, secondLaunchText],
+				hidden: [liveHeading, liveText, secondLaunchText],
 				launchName: firstLaunchName,
 				shown: firstLaunchText,
 			});
+
+			await expect(
+				previewPage.getByText(firstLaunchHeading, {exact: true})
+			).toBeVisible();
 		});
 
 		await test.step('Switch the preview to the second launch', async () => {
@@ -384,14 +444,18 @@ test(
 			);
 
 			expect(previewPage.url()).toContain(
-				`previewLaunchSetId=${secondLaunch.id}`
+				`p_launch_set_id=${secondLaunch.id}`
 			);
 
 			await expectPreview(previewPage, {
-				hidden: [firstLaunchText, liveText],
+				hidden: [firstLaunchHeading, firstLaunchText, liveText],
 				launchName: secondLaunchName,
 				shown: secondLaunchText,
 			});
+
+			await expect(
+				previewPage.getByText(liveHeading, {exact: true})
+			).toBeVisible();
 		});
 
 		await test.step('Switch the preview to the live site without leaving preview mode', async () => {
@@ -399,13 +463,17 @@ test(
 
 			await launchPreviewPage.switchLaunch(secondLaunchName, 'No Launch');
 
-			expect(previewPage.url()).toContain('previewLaunchSetId=0');
+			expect(previewPage.url()).toContain('p_launch_set_id=0');
 
 			await expectPreview(previewPage, {
-				hidden: [firstLaunchText, secondLaunchText],
+				hidden: [firstLaunchHeading, firstLaunchText, secondLaunchText],
 				launchName: 'No Launch',
 				shown: liveText,
 			});
+
+			await expect(
+				previewPage.getByText(liveHeading, {exact: true})
+			).toBeVisible();
 
 			await previewPage.close();
 		});
@@ -419,7 +487,13 @@ test(
 				page.getByRole('navigation', {name: 'Preview'})
 			).toBeHidden();
 
+			await expect(
+				page.getByText(liveHeading, {exact: true})
+			).toBeVisible();
 			await expect(page.getByText(liveText, {exact: true})).toBeVisible();
+			await expect(
+				page.getByText(firstLaunchHeading, {exact: true})
+			).toBeHidden();
 			await expect(
 				page.getByText(firstLaunchText, {exact: true})
 			).toBeHidden();
@@ -454,8 +528,14 @@ test(
 			);
 
 			await expect(
+				page.getByText(firstLaunchHeading, {exact: true})
+			).toBeVisible();
+			await expect(
 				page.getByText(firstLaunchText, {exact: true})
 			).toBeVisible();
+			await expect(
+				page.getByText(liveHeading, {exact: true})
+			).toBeHidden();
 			await expect(page.getByText(liveText, {exact: true})).toBeHidden();
 		});
 
@@ -524,7 +604,10 @@ test(
 		});
 
 		await test.step('The first launch is previewed as the version it wrote', async () => {
-			previewPage = await launchesPage.previewOnPage(pageTitle);
+			previewPage = await launchesPage.previewOnPage(
+				site.name,
+				pageTitle
+			);
 
 			await expectPreview(previewPage, {
 				hidden: [liveText, secondLaunchText],
@@ -534,5 +617,126 @@ test(
 
 			await previewPage.close();
 		});
+	}
+);
+
+test(
+	'Previews the launch draft of an object entry mapped in a fragment',
+	{tag: '@LPD-110889'},
+	async ({apiHelpers, launchSetIds, launchesPage, page, site}) => {
+
+		// Create a page with a heading mapped to an object entry
+
+		const objectDefinition =
+			await apiHelpers.objectAdmin.postRandomObjectDefinition({
+				enableObjectEntryDraft: true,
+				enableObjectEntryVersioning: true,
+				scope: 'site',
+				status: {code: 0},
+				titleObjectFieldName: 'textField',
+			});
+
+		apiHelpers.data.push({
+			id: objectDefinition.id,
+			type: 'objectDefinition',
+		});
+
+		const applicationName = normalizeRestPath(
+			objectDefinition.restContextPath
+		);
+		const liveText = getRandomString();
+
+		const objectEntry = await apiHelpers.objectEntry.postObjectEntry(
+			{textField: liveText},
+			applicationName,
+			String(site.id)
+		);
+
+		const pageTitle = getRandomString();
+
+		const layout = await apiHelpers.headlessDelivery.createSitePage({
+			pageDefinition: getPageDefinition([
+				getFragmentDefinition({
+					fragmentFields: [
+						{
+							id: 'element-text',
+							value: {
+								text: {
+									mapping: {
+										fieldKey: 'ObjectField_textField',
+										itemReference: {
+											className:
+												objectDefinition.className,
+											classPK: String(objectEntry.id),
+										},
+									},
+								},
+							},
+						},
+					],
+					id: getRandomString(),
+					key: 'BASIC_COMPONENT-heading',
+				}),
+			]),
+			siteId: site.id,
+			title: pageTitle,
+		});
+
+		// Add the object entry to a launch and edit its draft
+
+		const launchName = getRandomString();
+
+		await launchesPage.goto(site.friendlyUrlPath);
+
+		await launchesPage.createLaunch(launchName, getRandomString());
+
+		const launch = await apiHelpers.launch.getLaunchSetByName(launchName);
+
+		launchSetIds.push(launch.id);
+
+		await launchesPage.goToEntries();
+
+		await launchesPage.addObjectEntry(
+			objectDefinition.label['en_US'],
+			liveText
+		);
+
+		const launchEntry = await apiHelpers.launch.getLaunchEntry(
+			launch.id,
+			objectDefinition.className
+		);
+
+		expect(launchEntry.classPK).toBe(objectEntry.id);
+		expect(launchEntry.draftId).toBeGreaterThan(0);
+
+		const draftText = getRandomString();
+
+		await apiHelpers.objectEntry.patchObjectEntry(
+			{textField: draftText},
+			applicationName,
+			launchEntry.draftId
+		);
+
+		// Preview the launch on the page
+
+		const previewPage = await launchesPage.previewOnPage(
+			site.name,
+			pageTitle
+		);
+
+		await expectPreview(previewPage, {
+			hidden: [liveText],
+			launchName,
+			shown: draftText,
+		});
+
+		await previewPage.close();
+
+		// Check the live page
+
+		await page.goto(`/web${site.friendlyUrlPath}${layout.friendlyUrlPath}`);
+
+		await expect(page.getByText(liveText, {exact: true})).toBeVisible();
+		await expect(page.getByText(draftText, {exact: true})).toBeHidden();
 	}
 );

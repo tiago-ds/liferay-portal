@@ -16,7 +16,6 @@ import com.liferay.portal.kernel.search.Indexer;
 import com.liferay.portal.kernel.search.IndexerRegistry;
 import com.liferay.portal.kernel.search.RelatedEntryIndexerRegistry;
 import com.liferay.portal.kernel.search.SearchContext;
-import com.liferay.portal.kernel.search.facet.FacetPostProcessor;
 import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.security.permission.PermissionChecker;
 import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
@@ -28,10 +27,8 @@ import com.liferay.portal.search.hits.SearchHitBuilder;
 import com.liferay.portal.search.hits.SearchHits;
 import com.liferay.portal.search.hits.SearchHitsBuilder;
 import com.liferay.portal.search.hits.TotalHitsRelation;
+import com.liferay.portal.search.internal.searcher.SearchRequestImpl;
 import com.liferay.portal.search.internal.searcher.SearchResponseImpl;
-import com.liferay.portal.search.legacy.searcher.SearchRequestBuilderFactory;
-import com.liferay.portal.search.searcher.SearchRequest;
-import com.liferay.portal.search.searcher.SearchRequestBuilder;
 import com.liferay.portal.test.rule.LiferayUnitTestRule;
 
 import java.util.Arrays;
@@ -131,6 +128,23 @@ public class DefaultSearchResultPermissionFilterTest {
 	}
 
 	@Test
+	public void testSearchPreservesStartAndEnd() {
+		_groupAdmin = false;
+		_permissionFilteredSearchResultAccurateCountThreshold = 20;
+
+		DefaultSearchResultPermissionFilter
+			defaultSearchResultPermissionFilter =
+				_getDefaultSearchResultPermissionFilter();
+
+		SearchContext searchContext = _getSearchContext(2, 6);
+
+		defaultSearchResultPermissionFilter.search(searchContext);
+
+		Assert.assertEquals(6, searchContext.getEnd());
+		Assert.assertEquals(2, searchContext.getStart());
+	}
+
+	@Test
 	public void testSearchPreservesTotalHitsRelation() {
 		_groupAdmin = false;
 		_permissionFilteredSearchResultAccurateCountThreshold = 0;
@@ -219,24 +233,13 @@ public class DefaultSearchResultPermissionFilterTest {
 		Assert.assertEquals(
 			PropsValues.INDEX_SEARCH_LIMIT, searchContext.getEnd());
 
-		_groupAdmin = false;
+		SearchRequestImpl searchRequestImpl = new SearchRequestImpl(
+			searchContext);
 
-		defaultSearchResultPermissionFilter.search(
-			_getSearchContext(
-				PropsValues.INDEX_SEARCH_LIMIT - 1,
-				PropsValues.INDEX_SEARCH_LIMIT + 1));
-
-		Mockito.verify(
-			_searchRequestBuilder, Mockito.times(2)
-		).from(
-			PropsValues.INDEX_SEARCH_LIMIT - 1
-		);
-
-		Mockito.verify(
-			_searchRequestBuilder, Mockito.times(2)
-		).size(
-			1
-		);
+		Assert.assertEquals(
+			Integer.valueOf(PropsValues.INDEX_SEARCH_LIMIT - 1),
+			searchRequestImpl.getFrom());
+		Assert.assertEquals(Integer.valueOf(1), searchRequestImpl.getSize());
 	}
 
 	@Test
@@ -264,12 +267,6 @@ public class DefaultSearchResultPermissionFilterTest {
 			_searchFunction, Mockito.times(2)
 		).apply(
 			Mockito.any()
-		);
-
-		Mockito.verify(
-			_searchRequestBuilder, Mockito.never()
-		).from(
-			PropsValues.INDEX_SEARCH_LIMIT - 1
 		);
 	}
 
@@ -305,6 +302,16 @@ public class DefaultSearchResultPermissionFilterTest {
 				PropsValues.INDEX_SEARCH_LIMIT + 1));
 
 		Mockito.verifyNoInteractions(_searchFunction);
+	}
+
+	@Test
+	public void testSearchWithUnboundedStart() {
+		_groupAdmin = false;
+		_permissionFilteredSearchResultAccurateCountThreshold = 0;
+
+		_assertPagination(
+			_getSearchContext(QueryUtil.ALL_POS, 4),
+			_getDefaultSearchResultPermissionFilter(), 4, 10);
 	}
 
 	private void _assertPagination(
@@ -366,14 +373,10 @@ public class DefaultSearchResultPermissionFilterTest {
 
 		_mockSearchResultPermissionFilterConfiguration();
 
-		SearchRequestBuilderFactory searchRequestBuilderFactory =
-			_getSearchRequestBuilderFactory();
-
 		return new DefaultSearchResultPermissionFilter(
-			_defaultSearchResultPermissionFilterConfiguration,
-			Mockito.mock(FacetPostProcessor.class), _indexerRegistry,
+			_defaultSearchResultPermissionFilterConfiguration, _indexerRegistry,
 			_permissionChecker, Mockito.mock(RelatedEntryIndexerRegistry.class),
-			_searchFunction, searchRequestBuilderFactory, _serviceTrackerMap);
+			_searchFunction, _serviceTrackerMap);
 	}
 
 	private Document _getDocument(String companyId, int index) {
@@ -441,25 +444,6 @@ public class DefaultSearchResultPermissionFilterTest {
 		);
 
 		return searchContext;
-	}
-
-	private SearchRequestBuilderFactory _getSearchRequestBuilderFactory() {
-		SearchRequestBuilderFactory searchRequestBuilderFactory = Mockito.mock(
-			SearchRequestBuilderFactory.class);
-
-		Mockito.when(
-			searchRequestBuilderFactory.builder(Mockito.any())
-		).thenReturn(
-			_searchRequestBuilder
-		);
-
-		Mockito.when(
-			_searchRequestBuilder.build()
-		).thenReturn(
-			_searchRequest
-		);
-
-		return searchRequestBuilderFactory;
 	}
 
 	private void _mockPermission(SearchContext searchContext) {
@@ -552,9 +536,6 @@ public class DefaultSearchResultPermissionFilterTest {
 
 	private static final long _USER_GROUP_ID = 1L;
 
-	private static final SearchRequest _searchRequest = Mockito.mock(
-		SearchRequest.class);
-
 	private final DefaultSearchResultPermissionFilterConfiguration
 		_defaultSearchResultPermissionFilterConfiguration = Mockito.mock(
 			DefaultSearchResultPermissionFilterConfiguration.class);
@@ -568,8 +549,6 @@ public class DefaultSearchResultPermissionFilterTest {
 	private int _permissionFilteredSearchResultAccurateCountThreshold;
 	private final Function<SearchContext, Hits> _searchFunction = Mockito.mock(
 		Function.class);
-	private final SearchRequestBuilder _searchRequestBuilder = Mockito.mock(
-		SearchRequestBuilder.class);
 	private final ServiceTrackerMap<String, ModelResourcePermission<?>>
 		_serviceTrackerMap = Mockito.mock(ServiceTrackerMap.class);
 

@@ -12,7 +12,7 @@ exports[`GlobalAttributeList should render 1`] = `
         class="container-fluid"
       >
         <ul
-          class="nav-root front-nav navbar-nav"
+          class="nav-root front-nav mr-auto navbar-nav"
           role="tablist"
         />
         <div
@@ -165,8 +165,7 @@ exports[`GlobalAttributeList should render 1`] = `
                   >
                     <a
                       class="text-truncate"
-                      data-discover="true"
-                      href="/workspace/23/settings/definitions/event-attributes/0"
+                      href="/event-attribute?attributeId=0"
                     >
                       name-0
                     </a>
@@ -182,7 +181,11 @@ exports[`GlobalAttributeList should render 1`] = `
             <td
               class="table-cell-expand text-truncate"
             >
-              -
+              <span
+                class="text-secondary"
+              >
+                –
+              </span>
             </td>
             <td
               class="table-cell-expand-smaller text-truncate"

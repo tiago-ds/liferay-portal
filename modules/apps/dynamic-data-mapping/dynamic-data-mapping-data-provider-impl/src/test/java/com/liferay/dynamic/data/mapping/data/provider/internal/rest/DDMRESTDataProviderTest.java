@@ -10,6 +10,7 @@ import com.liferay.dynamic.data.mapping.data.provider.DDMDataProviderInstanceSet
 import com.liferay.dynamic.data.mapping.data.provider.DDMDataProviderRequest;
 import com.liferay.dynamic.data.mapping.data.provider.configuration.DDMDataProviderConfiguration;
 import com.liferay.dynamic.data.mapping.model.DDMDataProviderInstance;
+import com.liferay.dynamic.data.mapping.service.DDMDataProviderInstanceLocalService;
 import com.liferay.dynamic.data.mapping.service.DDMDataProviderInstanceService;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
@@ -74,8 +75,9 @@ public class DDMRESTDataProviderTest {
 
 	@Test
 	public void testGetData() throws Exception {
-		DDMDataProviderInstanceService ddmDataProviderInstanceService =
-			Mockito.mock(DDMDataProviderInstanceService.class);
+		DDMDataProviderInstanceLocalService
+			ddmDataProviderInstanceLocalService = Mockito.mock(
+				DDMDataProviderInstanceLocalService.class);
 
 		DDMDataProviderInstance ddmDataProviderInstance = Mockito.mock(
 			DDMDataProviderInstance.class);
@@ -95,6 +97,20 @@ public class DDMRESTDataProviderTest {
 		).thenReturn(
 			dataProviderInstanceId
 		);
+
+		Mockito.when(
+			ddmDataProviderInstanceLocalService.getDDMDataProviderInstance(
+				dataProviderInstanceId)
+		).thenReturn(
+			ddmDataProviderInstance
+		);
+
+		ReflectionTestUtil.setFieldValue(
+			_ddmrestDataProvider, "_ddmDataProviderInstanceLocalService",
+			ddmDataProviderInstanceLocalService);
+
+		DDMDataProviderInstanceService ddmDataProviderInstanceService =
+			Mockito.mock(DDMDataProviderInstanceService.class);
 
 		String ddmDataProviderId = RandomTestUtil.randomString();
 
@@ -129,10 +145,12 @@ public class DDMRESTDataProviderTest {
 			password
 		);
 
+		String hostName = "www." + RandomTestUtil.randomString() + ".com";
+
 		Mockito.when(
 			ddmRESTDataProviderSettings.url()
 		).thenReturn(
-			"http://" + RandomTestUtil.randomString()
+			"http://" + hostName
 		);
 
 		Mockito.when(
@@ -184,9 +202,19 @@ public class DDMRESTDataProviderTest {
 			_ddmrestDataProvider, "_jsonWebServiceClientFactory",
 			jsonWebServiceClientFactory);
 
+		DDMDataProviderConfiguration ddmDataProviderConfiguration =
+			Mockito.mock(DDMDataProviderConfiguration.class);
+
+		Mockito.when(
+			ddmDataProviderConfiguration.accessLocalNetwork()
+		).thenReturn(
+			true
+		);
+
 		ReflectionTestUtil.setFieldValue(
 			_ddmrestDataProvider, "_ddmDataProviderConfiguration",
-			Mockito.mock(DDMDataProviderConfiguration.class));
+			ddmDataProviderConfiguration);
+
 		ReflectionTestUtil.setFieldValue(
 			_ddmrestDataProvider, "_portalCache",
 			Mockito.mock(PortalCache.class));
@@ -208,7 +236,9 @@ public class DDMRESTDataProviderTest {
 
 		Map<String, Object> properties = argumentCaptor.getValue();
 
+		Assert.assertEquals(hostName, properties.get("hostName"));
 		Assert.assertEquals(resolvedPassword, properties.get("password"));
+		Assert.assertEquals(Boolean.FALSE, properties.get("redirectsEnabled"));
 	}
 
 	@Test

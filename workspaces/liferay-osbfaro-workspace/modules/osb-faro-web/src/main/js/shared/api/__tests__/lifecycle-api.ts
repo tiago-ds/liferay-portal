@@ -1,12 +1,8 @@
 jest.mock('shared/util/request');
 
-jest.mock('shared/util/feature-flags', () => ({
-	ENABLE_LIFECYCLE_DASHBOARDS_API: true,
-}));
-
 import sendRequest from 'shared/util/request';
 import {
-	fetchAccountLifecycles,
+	fetchChannelLifecycles,
 	fetchLifecycles,
 	fetchLifecyclesPage,
 	setDefaultLifecycle,
@@ -63,10 +59,7 @@ describe('fetchLifecyclesPage', () => {
 	});
 });
 
-describe.each([
-	['fetchLifecycles', fetchLifecycles],
-	['fetchAccountLifecycles', fetchAccountLifecycles],
-])('%s', (_name, fetchFirstLifecycles) => {
+describe('fetchLifecycles', () => {
 	beforeEach(() => {
 		(sendRequest as jest.Mock).mockReset();
 		(sendRequest as jest.Mock).mockResolvedValue({
@@ -79,12 +72,35 @@ describe.each([
 	});
 
 	it('requests the first lifecycle by name and returns the items', async () => {
-		expect(await fetchFirstLifecycles({groupId: '23'})).toEqual([
-			{id: '1'},
-		]);
+		expect(await fetchLifecycles({groupId: '23'})).toEqual([{id: '1'}]);
 
 		expect(sendRequest).toHaveBeenCalledWith({
 			data: {page: 1, pageSize: 1, sort: 'name:asc'},
+			method: 'GET',
+			path: 'contacts/23/account-lifecycle',
+		});
+	});
+});
+
+describe('fetchChannelLifecycles', () => {
+	beforeEach(() => {
+		(sendRequest as jest.Mock).mockReset();
+		(sendRequest as jest.Mock).mockResolvedValue({
+			items: [{id: '1'}, {id: '2'}],
+			lastPage: 1,
+			page: 1,
+			pageSize: 200,
+			totalCount: 2,
+		});
+	});
+
+	it('requests every lifecycle of the channel and returns the items', async () => {
+		expect(
+			await fetchChannelLifecycles({channelId: '123', groupId: '23'})
+		).toEqual([{id: '1'}, {id: '2'}]);
+
+		expect(sendRequest).toHaveBeenCalledWith({
+			data: {channelId: '123', page: 1, pageSize: 200, sort: 'name:asc'},
 			method: 'GET',
 			path: 'contacts/23/account-lifecycle',
 		});
@@ -135,17 +151,6 @@ describe('the default lifecycle of a channel', () => {
 			pageSize: 1,
 			sort: 'name:asc',
 		});
-	});
-
-	it('is what an account reads when it knows its channel', async () => {
-		await fetchAccountLifecycles({channelId: '123', groupId: '23'});
-
-		expect((sendRequest as jest.Mock).mock.calls[0][0].data).toEqual(
-			expect.objectContaining({
-				channelId: '123',
-				defaultAccountLifecycle: true,
-			})
-		);
 	});
 });
 

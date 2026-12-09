@@ -115,6 +115,17 @@ public class DBResourceUtil {
 		return liferayTableNames;
 	}
 
+	public static Map<String, List<String>> getModuleColumnDefinitionsMap() {
+		Map<String, List<String>> columnDefinitionsMap = new TreeMap<>(
+			String.CASE_INSENSITIVE_ORDER);
+
+		for (Bundle bundle : _getLiferayServiceBundles()) {
+			columnDefinitionsMap.putAll(getModuleColumnDefinitionsMap(bundle));
+		}
+
+		return columnDefinitionsMap;
+	}
+
 	public static Map<String, List<String>> getModuleColumnDefinitionsMap(
 		Bundle bundle) {
 
@@ -320,9 +331,8 @@ public class DBResourceUtil {
 		return tableNames;
 	}
 
-	private static Set<String> _getModuleTableNames() {
-		Set<String> moduleTableNames = new TreeSet<>(
-			String.CASE_INSENSITIVE_ORDER);
+	private static List<Bundle> _getLiferayServiceBundles() {
+		List<Bundle> bundles = new ArrayList<>();
 
 		BundleContext bundleContext = SystemBundleUtil.getBundleContext();
 
@@ -335,6 +345,17 @@ public class DBResourceUtil {
 				continue;
 			}
 
+			bundles.add(bundle);
+		}
+
+		return bundles;
+	}
+
+	private static Set<String> _getModuleTableNames() {
+		Set<String> moduleTableNames = new TreeSet<>(
+			String.CASE_INSENSITIVE_ORDER);
+
+		for (Bundle bundle : _getLiferayServiceBundles()) {
 			String tableSQL = getModuleTablesSQL(bundle);
 
 			if (tableSQL == null) {
@@ -476,20 +497,22 @@ public class DBResourceUtil {
 			return indexMetadatasMap;
 		}
 
-		for (String line : StringUtil.splitLines(sql)) {
-			if (Validator.isNull(line)) {
-				continue;
-			}
+		com.liferay.petra.string.StringUtil.forEachLine(
+			sql.trim(),
+			line -> {
+				if (Validator.isNull(line)) {
+					return;
+				}
 
-			IndexMetadata indexMetadata =
-				IndexMetadataFactoryUtil.createIndexMetadata(line);
+				IndexMetadata indexMetadata =
+					IndexMetadataFactoryUtil.createIndexMetadata(line);
 
-			List<IndexMetadata> indexMetadatas =
-				indexMetadatasMap.computeIfAbsent(
-					indexMetadata.getTableName(), key -> new ArrayList<>());
+				List<IndexMetadata> indexMetadatas =
+					indexMetadatasMap.computeIfAbsent(
+						indexMetadata.getTableName(), key -> new ArrayList<>());
 
-			indexMetadatas.add(indexMetadata);
-		}
+				indexMetadatas.add(indexMetadata);
+			});
 
 		return indexMetadatasMap;
 	}

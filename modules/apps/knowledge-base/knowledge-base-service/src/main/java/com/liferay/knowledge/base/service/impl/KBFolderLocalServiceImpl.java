@@ -195,23 +195,6 @@ public class KBFolderLocalServiceImpl extends KBFolderLocalServiceBaseImpl {
 	}
 
 	@Override
-	public KBFolder fetchFirstChildKBFolder(long groupId, long kbFolderId)
-		throws PortalException {
-
-		return fetchFirstChildKBFolder(groupId, kbFolderId, null);
-	}
-
-	@Override
-	public KBFolder fetchFirstChildKBFolder(
-			long groupId, long kbFolderId,
-			OrderByComparator<KBFolder> orderByComparator)
-		throws PortalException {
-
-		return kbFolderPersistence.fetchByG_P_First(
-			groupId, kbFolderId, orderByComparator);
-	}
-
-	@Override
 	public KBFolder fetchKBFolder(long kbFolderId) {
 		return kbFolderPersistence.fetchByPrimaryKey(kbFolderId);
 	}
@@ -247,14 +230,6 @@ public class KBFolderLocalServiceImpl extends KBFolderLocalServiceBaseImpl {
 		return kbFolderPersistence.findByG_P_S(
 			groupId, parentKBFolderId, WorkflowConstants.STATUS_APPROVED, start,
 			end);
-	}
-
-	@Override
-	public List<Object> getKBFoldersAndKBArticles(
-		long groupId, long parentResourcePrimKey) {
-
-		return getKBFoldersAndKBArticles(
-			groupId, parentResourcePrimKey, WorkflowConstants.STATUS_APPROVED);
 	}
 
 	@Override

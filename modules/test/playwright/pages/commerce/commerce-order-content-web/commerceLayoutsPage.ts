@@ -6,6 +6,7 @@
 import {FrameLocator, Locator, Page, expect} from '@playwright/test';
 
 import {liferayConfig} from '../../../liferay.config';
+import {openProductMenu} from '../../../utils/productMenu';
 
 export class CommerceLayoutsPage {
 	readonly accountSelectorButton: (name: string) => Locator;
@@ -33,7 +34,9 @@ export class CommerceLayoutsPage {
 	readonly createPageMenuItem: Locator;
 	readonly defaultDisplayPageTemplateIcon: Locator;
 	readonly deliveryGroupCell: (name: string) => Locator;
+	readonly deliveryGroupDateInput: Locator;
 	readonly deliveryGroupNameInput: Locator;
+	readonly deliveryGroupQuantityInput: (sku: string) => Locator;
 	readonly defineCustomThemeCheckbox: Locator;
 	readonly deleteEntriesButton: Locator;
 	readonly deleteLayoutModal: Locator;
@@ -157,10 +160,18 @@ export class CommerceLayoutsPage {
 		this.closeFrameButton = page
 			.getByRole('dialog')
 			.getByLabel('Close', {exact: true});
-		this.closeProductMenuButton = page.getByRole('tab', {
-			exact: true,
-			name: 'Close Product Menu',
-		});
+		this.closeProductMenuButton = page
+			.getByRole('tab', {
+				exact: true,
+				name: 'Close Product Menu',
+			})
+			.or(
+				page.getByRole('button', {
+					exact: true,
+					expanded: true,
+					name: 'Unpin Product Menu',
+				})
+			);
 		this.configureMenuItem = page.getByRole('menuitem', {
 			exact: true,
 			name: 'Configure',
@@ -181,7 +192,13 @@ export class CommerceLayoutsPage {
 			.nth(1);
 		this.deliveryGroupCell = (name: string) =>
 			page.locator('.delivery-group', {hasText: name});
+		this.deliveryGroupDateInput = page.getByLabel('Date', {exact: true});
 		this.deliveryGroupNameInput = page.getByLabel('Group Name');
+		this.deliveryGroupQuantityInput = (sku: string) =>
+			page
+				.locator('tr', {hasText: sku})
+				.locator('td.delivery-group')
+				.getByRole('spinbutton');
 		this.defineCustomThemeCheckbox = page.getByLabel(
 			'Define a custom theme for this page.'
 		);
@@ -273,10 +290,20 @@ export class CommerceLayoutsPage {
 		});
 		this.labelField = page.getByLabel('Field', {exact: true});
 		this.moreActionsButton = page.getByLabel('More actions');
-		this.openProductMenuButton = page.getByRole('tab', {
-			exact: true,
-			name: 'Open Product Menu',
-		});
+		this.openProductMenuButton = page
+			.getByRole('tab', {
+				exact: true,
+				name: 'Open Product Menu',
+			})
+			.or(
+				page
+					.getByRole('button', {
+						exact: true,
+						expanded: false,
+						name: 'Pin Product Menu',
+					})
+					.and(page.locator('[data-qa-id="sideNavigationToggler"]'))
+			);
 		this.orderActionsButton = (orderActionName: string) =>
 			page.getByRole('button', {exact: true, name: orderActionName});
 		this.orderActionDropDownButton = page
@@ -581,7 +608,7 @@ export class CommerceLayoutsPage {
 			await this.designMenuItem.click();
 		}
 		else if (await this.openProductMenuButton.isVisible()) {
-			await this.openProductMenuButton.click();
+			await openProductMenu(this.page);
 
 			const promise = new Promise(() => {
 				if (this.pageTemplatesMenuItem.isHidden()) {
@@ -640,7 +667,7 @@ export class CommerceLayoutsPage {
 				await this.siteBuilderMenuItem.click();
 			}
 			else if (await this.openProductMenuButton.isVisible()) {
-				await this.openProductMenuButton.click();
+				await openProductMenu(this.page);
 
 				if (await this.pagesMenuItem.isHidden()) {
 					await this.siteBuilderMenuItem.click();

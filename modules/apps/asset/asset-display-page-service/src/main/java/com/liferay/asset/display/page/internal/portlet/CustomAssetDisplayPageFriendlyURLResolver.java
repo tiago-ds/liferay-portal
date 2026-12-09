@@ -98,8 +98,7 @@ public class CustomAssetDisplayPageFriendlyURLResolver
 
 		return layoutDisplayPageProvider.getLayoutDisplayPageObjectProvider(
 			new InfoItemReference(
-				portal.getClassName(GetterUtil.getLong(parts[1])),
-				infoItemIdentifier));
+				layoutDisplayPageProvider.getClassName(), infoItemIdentifier));
 	}
 
 	@Override
@@ -172,7 +171,7 @@ public class CustomAssetDisplayPageFriendlyURLResolver
 		List<String> parts = StringUtil.split(urlInfo, CharPool.SLASH);
 
 		String classNameId = parts.get(parts.size() - 2);
-		String identifier = parts.get(parts.size() - 1);
+		String identifier = parts.getLast();
 		String friendlyURL = ListUtil.toString(
 			ListUtil.subList(parts, 0, parts.size() - 2), StringPool.BLANK,
 			StringPool.SLASH);

@@ -54,6 +54,8 @@ import jakarta.servlet.http.HttpSession;
 
 import java.io.ByteArrayOutputStream;
 
+import java.nio.charset.StandardCharsets;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -169,11 +171,11 @@ public class WebSsoProfileIntegrationTest extends BaseSamlTestCase {
 		ReflectionTestUtil.setFieldValue(
 			_webSsoProfileImpl, "credentialResolver", credentialResolver);
 		ReflectionTestUtil.setFieldValue(
+			_webSsoProfileImpl, "httpClientFactory", httpClientFactory);
+		ReflectionTestUtil.setFieldValue(
 			_webSsoProfileImpl, "localEntityManager",
 			keyStoreLocalEntityManager);
 		ReflectionTestUtil.setFieldValue(_webSsoProfileImpl, "portal", portal);
-		ReflectionTestUtil.setFieldValue(
-			_webSsoProfileImpl, "samlBindingProvider", samlBindingProvider);
 		ReflectionTestUtil.setFieldValue(
 			_webSsoProfileImpl, "samlProviderConfigurationHelper",
 			samlProviderConfigurationHelper);
@@ -1320,11 +1322,6 @@ public class WebSsoProfileIntegrationTest extends BaseSamlTestCase {
 
 		prepareServiceProvider(SP_ENTITY_ID);
 
-		MessageContext<?> spMessageContext =
-			_webSsoProfileImpl.getMessageContext(
-				getMockHttpServletRequest(ACS_URL),
-				new MockHttpServletResponse());
-
 		Assertion assertion = OpenSamlUtil.buildAssertion();
 
 		assertion.setConditions(conditions);
@@ -1347,7 +1344,7 @@ public class WebSsoProfileIntegrationTest extends BaseSamlTestCase {
 			null
 		);
 
-		_webSsoProfileImpl.verifyReplay(spMessageContext, assertion);
+		_webSsoProfileImpl.verifyReplay(assertion);
 	}
 
 	@Test
@@ -1617,7 +1614,8 @@ public class WebSsoProfileIntegrationTest extends BaseSamlTestCase {
 		try (DeflaterOutputStream deflaterOutputStream =
 				new DeflaterOutputStream(byteArrayOutputStream, deflater)) {
 
-			deflaterOutputStream.write(authnRequestXML.getBytes("UTF-8"));
+			deflaterOutputStream.write(
+				authnRequestXML.getBytes(StandardCharsets.UTF_8));
 		}
 		finally {
 			deflater.end();

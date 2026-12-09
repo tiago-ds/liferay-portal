@@ -1,7 +1,28 @@
 {{- $databaseAppRole := "liferay" -}}
-{{- $databaseOwnerRole := "liferay_shared_owner" }}
 
+{{- if not $env.databaseScripts }}
+{{- fail "The \"database-scripts\" EnvironmentConfig is missing, so the database Jobs have no scripts to run" }}
+{{- end }}
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+    annotations:
+        gotemplating.fn.crossplane.io/composition-resource-name: database-scripts
+    name: {{ $baseName }}-database-scripts
+    namespace: {{ $namespace }}
+spec:
+    forProvider:
+        manifest:
+            apiVersion: v1
+            data:
+                {{- $env.databaseScripts | toYaml | nindent 16 }}
+            kind: ConfigMap
+            metadata:
+                name: database-scripts
+                namespace: {{ $namespace }}
+    managementPolicies: {{ $managementPolicies }}
 {{- if $activeDatabaseAddress }}
+---
 apiVersion: kubernetes.m.crossplane.io/v1alpha1
 kind: Object
 metadata:
@@ -34,102 +55,37 @@ spec:
                     spec:
                         automountServiceAccountToken: false
                         containers:
-                            -   args:
-                                    -   |
-                                            set -o errexit
-                                            set -o nounset
-
-                                            function main {
-                                                _wait_for_server
-
-                                                psql \
-                                                    --dbname lportal \
-                                                    --set ON_ERROR_STOP=1 \
-                                                    --set pw="${LIFERAY_PASSWORD}" <<EOF
-                                            DO \$\$
-
-                                            BEGIN
-                                                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{{ $databaseOwnerRole }}')
-                                                THEN
-                                                    CREATE ROLE {{ $databaseOwnerRole }} NOLOGIN;
-                                                END IF;
-                                            END \$\$;
-
-                                            GRANT {{ $databaseOwnerRole }} TO "${PGUSER}";
-
-                                            ALTER DATABASE lportal OWNER TO {{ $databaseOwnerRole }};
-
-                                            GRANT USAGE, CREATE ON SCHEMA public TO {{ $databaseOwnerRole }};
-
-                                            DO \$\$
-
-                                            BEGIN
-                                                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{{ $databaseAppRole }}')
-                                                THEN
-                                                    CREATE ROLE {{ $databaseAppRole }} LOGIN;
-                                                END IF;
-                                            END \$\$;
-
-                                            ALTER ROLE {{ $databaseAppRole }} WITH LOGIN PASSWORD :'pw';
-
-                                            GRANT CONNECT, TEMPORARY ON DATABASE lportal TO "{{ $databaseAppRole }}";
-
-                                            GRANT {{ $databaseOwnerRole }} TO "{{ $databaseAppRole }}";
-
-                                            ALTER ROLE "{{ $databaseAppRole }}" SET ROLE {{ $databaseOwnerRole }};
-                                            EOF
-
-                                                _verify_login
-                                            }
-
-                                            function _verify_login {
-                                                local password="${LIFERAY_PASSWORD}"
-                                                local timeout=$(($(date +%s) + 600))
-
-                                                until PGCONNECT_TIMEOUT=10 PGPASSWORD="${password}" psql \
-                                                    --command "SELECT 1" \
-                                                    --dbname lportal \
-                                                    --username "{{ $databaseAppRole }}" >/dev/null 2>&1
-                                                do
-                                                    if [ $(date +%s) -ge ${timeout} ]
-                                                    then
-                                                        echo "{{ $databaseAppRole }} could not be authenticated" >&2
-
-                                                        exit 1
-                                                    fi
-
-                                                    sleep 2
-                                                done
-
-                                                echo "{{ $databaseAppRole }} authenticated successfully"
-                                            }
-
-                                            function _wait_for_server {
-                                                local timeout=$(($(date +%s) + 600))
-
-                                                until pg_isready --host "${PGHOST}" --port "${PGPORT}" --username "${PGUSER}"
-                                                do
-                                                    if [ $(date +%s) -ge ${timeout} ]
-                                                    then
-                                                        echo "${PGHOST} did not become ready" >&2
-
-                                                        exit 1
-                                                    fi
-
-                                                    sleep 2
-                                                done
-                                            }
-
-                                            main
-                                command:
+                            -   command:
                                     -   /bin/sh
-                                    -   -c
+                                    -   /scripts/bootstrap_database.sh
                                 env:
+                                    {{- if eq $env.databaseEngine "mysql" }}
+                                    -   name: DATABASE_ADMIN_PASSWORD
+                                        valueFrom:
+                                            secretKeyRef:
+                                                key: password
+                                                name: liferay-database-{{ $activeDataPlane }}-credentials
+                                    -   name: DATABASE_ADMIN_USERNAME
+                                        valueFrom:
+                                            secretKeyRef:
+                                                key: username
+                                                name: liferay-database-{{ $activeDataPlane }}-credentials
+                                    -   name: DATABASE_HOST
+                                        valueFrom:
+                                            secretKeyRef:
+                                                key: address
+                                                name: liferay-database-{{ $activeDataPlane }}-credentials
+                                    {{- end }}
+                                    -   name: DATABASE_NAME
+                                        value: lportal
+                                    -   name: LIFERAY_DATABASE_USERNAME
+                                        value: {{ $databaseAppRole }}
                                     -   name: LIFERAY_PASSWORD
                                         valueFrom:
                                             secretKeyRef:
                                                 key: DATABASE_PASSWORD
                                                 name: database-app-password
+                                    {{- if eq $env.databaseEngine "postgresql" }}
                                     -   name: PGHOST
                                         valueFrom:
                                             secretKeyRef:
@@ -152,7 +108,8 @@ spec:
                                             secretKeyRef:
                                                 key: username
                                                 name: liferay-database-{{ $activeDataPlane }}-credentials
-                                image: postgres:18-alpine
+                                    {{- end }}
+                                image: {{ $env.databaseClientImage }}
                                 name: sql-runner
                                 resources:
                                     limits:
@@ -171,13 +128,24 @@ spec:
                                     runAsUser: 1000
                                     seccompProfile:
                                         type: RuntimeDefault
+                                volumeMounts:
+                                    -   mountPath: /scripts
+                                        name: database-scripts
+                                        readOnly: true
                         restartPolicy: OnFailure
                         securityContext:
                             fsGroup: 1000
                             runAsNonRoot: true
                             seccompProfile:
                                 type: RuntimeDefault
-    managementPolicies: ["Create", "Observe", "Delete"]
+                        volumes:
+                            -   configMap:
+                                    name: database-scripts
+                                name: database-scripts
+    managementPolicies:
+        -   Create
+        -   Delete
+        -   Observe
     readiness:
         celQuery: object.status.succeeded == 1
         policy: DeriveFromCelQuery

@@ -24,7 +24,9 @@ function main {
 
 	configuration_json_file=$(resolve_config_json "${1}")
 
-	export_database_engine "${configuration_json_file}"
+	TF_VAR_database_engine=$(get_database_engine "${configuration_json_file}")
+
+	export TF_VAR_database_engine
 
 	confirm_teardown "AKS"
 
@@ -46,14 +48,6 @@ function _delete_tfstate_storage {
 	local container_name
 
 	container_name=$(jq --raw-output '.tfstate.container_name' "${configuration_json_file}")
-
-	local deployment_name
-
-	deployment_name=$(jq --raw-output '.deployment_name' "${configuration_json_file}")
-
-	local region
-
-	region=$(jq --raw-output '.region' "${configuration_json_file}")
 
 	local resource_group_name
 
@@ -79,6 +73,10 @@ function _delete_tfstate_storage {
 			--resource-group "${resource_group_name}" \
 			--storage-account "${storage_account_name}")
 
+	local tfstate_prefix
+
+	tfstate_prefix=$(get_tfstate_prefix "${configuration_json_file}")
+
 	local foreign_blob_count
 
 	foreign_blob_count=$( \
@@ -89,7 +87,7 @@ function _delete_tfstate_storage {
 			--include v \
 			--num-results "*" \
 			--output tsv \
-			--query "length([?!starts_with(name, '${deployment_name}/${region}/')])")
+			--query "length([?!starts_with(name, '${tfstate_prefix}')])")
 
 	if [ ${foreign_container_count} -gt 0 ] || [ ${foreign_blob_count} -gt 0 ]
 	then

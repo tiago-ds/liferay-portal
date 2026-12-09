@@ -19,6 +19,7 @@ import {
 	performUserSwitchViaApi,
 } from '../../../utils/performLogin';
 import {cmsPagesTest} from './fixtures/cmsPagesTest';
+import {registerUserCredentials} from './spaces/helpers/roleMembership';
 
 const test = mergeTests(
 	cmsPagesTest,
@@ -32,10 +33,15 @@ const test = mergeTests(
 const APPLICATION_NAME = 'cms/basic-web-contents';
 const DATE_DISPLAYED = '12/31/2099, 10:00 AM';
 const DATE_INPUT = '12/31/2099 10:00 AM';
+const FILE_APPLICATION_NAME = 'cms/basic-documents';
 const LONG_STANDING_DRAFT_AGE_DAYS = 45;
 const PAST_DATE = '2020-01-01T00:00:00Z';
+const PNG_BASE64 =
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAACAAEABToPCwAAAABJRU5ErkJggg==';
 const TIME_ZONE_BROWSER = 'America/Los_Angeles';
 const TIME_ZONE_USER = 'UTC';
+const UNLINKED_CONTENT_ALERT_MESSAGE =
+	'Unlinked content may still be in use. Some uses are not detected, such as default display pages, API requests or external links. Review it before deleting it.';
 
 test.use({timezoneId: TIME_ZONE_BROWSER});
 
@@ -145,24 +151,241 @@ async function pollDate(
 		.toBe(DATE_DISPLAYED);
 }
 
-async function updateReviewDate(page: Page, title: string, reviewDate: string) {
-	await page.getByRole('button', {name: `${title} Actions`}).click();
-
-	await page.getByRole('menuitem', {name: 'Update Review Date'}).click();
-
-	await fillScheduleDateModal(page, reviewDate);
-}
-
-async function updateExpirationDate(
+async function updateDate(
 	page: Page,
 	title: string,
-	expirationDate: string
+	menuItems: string[],
+	date: string
 ) {
 	await page.getByRole('button', {name: `${title} Actions`}).click();
 
-	await page.getByRole('menuitem', {name: 'Update Expiration Date'}).click();
+	for (const menuItem of menuItems) {
+		await page.getByRole('menuitem', {exact: true, name: menuItem}).click();
+	}
 
-	await fillScheduleDateModal(page, expirationDate);
+	await fillScheduleDateModal(page, date);
+}
+
+async function addSpaceMember(
+	apiHelpers: DataApiHelpers,
+	space: {externalReferenceCode: string},
+	user: TUserAccount,
+	roleName?: string
+) {
+	await apiHelpers.headlessAssetLibrary.putAssetLibraryUserAccount(
+		space.externalReferenceCode,
+		user.externalReferenceCode
+	);
+
+	if (roleName) {
+		await apiHelpers.headlessAssetLibrary.putAssetLibraryUserAccountRoles(
+			space.externalReferenceCode,
+			user.externalReferenceCode,
+			[roleName]
+		);
+	}
+}
+
+async function addSpaceWithOverdueContent(
+	apiHelpers: DataApiHelpers,
+	spaceName: string,
+	title: string
+) {
+	const space = await apiHelpers.headlessAssetLibrary.createSpace({
+		name: spaceName,
+	});
+
+	const overdueContent = await apiHelpers.objectEntry.postObjectEntry(
+		{
+			displayDate: PAST_DATE,
+			objectEntryFolderExternalReferenceCode: 'L_CONTENTS',
+			reviewDate: PAST_DATE,
+			title,
+		},
+		APPLICATION_NAME,
+		spaceName
+	);
+
+	apiHelpers.data.push({id: overdueContent.id, type: 'document'});
+
+	return space;
+}
+
+async function addSpacesWithOverdueWorkflowTasks(apiHelpers: DataApiHelpers) {
+	const objectDefinition =
+		await apiHelpers.objectAdmin.getObjectDefinitionByName(
+			'CMSBasicWebContent'
+		);
+
+	const workflowDefinition =
+		await apiHelpers.headlessAdminWorkflow.getWorkflowDefinitionByName(
+			'Single Approver'
+		);
+
+	const userAccount = await apiHelpers.headlessAdminUser.getMyUserAccount();
+
+	const addSpaceWithWorkflow = async () => {
+		const space = await apiHelpers.headlessAssetLibrary.createSpace();
+
+		await apiHelpers.headlessAdminWorkflow.postWorkflowDefinitionLink(
+			objectDefinition.className,
+			space.siteId,
+			workflowDefinition.id,
+			workflowDefinition.name,
+			Number(workflowDefinition.version)
+		);
+
+		return space;
+	};
+
+	const addContent = (spaceName: string, title: string) =>
+		apiHelpers.objectEntry.postObjectEntry(
+			{
+				objectEntryFolderExternalReferenceCode: 'L_CONTENTS',
+				title,
+			},
+			APPLICATION_NAME,
+			spaceName
+		);
+
+	const addOverdueContent = async (spaceName: string, title: string) => {
+		const objectEntry = await addContent(spaceName, title);
+
+		let workflowTask;
+
+		await expect(async () => {
+			workflowTask =
+				await apiHelpers.headlessAdminWorkflow.getWorkflowTaskByAsset(
+					objectDefinition.className,
+					String(objectEntry.id)
+				);
+
+			expect(workflowTask).toBeTruthy();
+		}).toPass();
+
+		await apiHelpers.headlessAdminWorkflow.postAssignTaskToUser(
+			workflowTask.id,
+			userAccount.id
+		);
+
+		await apiHelpers.headlessAdminWorkflow.postWorkflowTaskUpdateDueDate(
+			workflowTask.id,
+			new Date(Date.parse(workflowTask.dateCreated) + 1000)
+		);
+	};
+
+	const space = await addSpaceWithWorkflow();
+	const otherSpace = await addSpaceWithWorkflow();
+
+	const otherSpaceOverdueTitle = `Overdue ${getRandomString()}`;
+	const overdueTitle = `Overdue ${getRandomString()}`;
+	const pendingTitle = `Pending ${getRandomString()}`;
+
+	await addContent(space.name, pendingTitle);
+	await addOverdueContent(space.name, overdueTitle);
+	await addOverdueContent(otherSpace.name, otherSpaceOverdueTitle);
+
+	return {
+		otherSpaceOverdueTitle,
+		overdueTitle,
+		pendingTitle,
+		space,
+		userAccount,
+	};
+}
+
+async function addSpaceMemberAndSwitch(
+	apiHelpers: DataApiHelpers,
+	page: Page,
+	spaceName: string,
+	roleName?: string
+) {
+	const space = await apiHelpers.headlessAssetLibrary.createSpace({
+		name: spaceName,
+	});
+
+	const user = await apiHelpers.headlessAdminUser.postUserAccount();
+
+	registerUserCredentials(user);
+
+	await addSpaceMember(apiHelpers, space, user, roleName);
+
+	await performUserSwitchViaApi(page, user.alternateName);
+}
+
+async function expectNoDashboardAccess(page: Page) {
+	await page.goto('/web/cms/home');
+
+	await expect(page.getByRole('menuitem', {name: 'Home'})).toBeVisible();
+
+	await expect(page.getByRole('menuitem', {name: 'Dashboard'})).toBeHidden();
+
+	await page.goto('/web/cms/dashboard');
+
+	await expect(
+		page.getByText('The requested resource could not be found.')
+	).toBeVisible();
+}
+
+async function expectSpaceOption(
+	page: Page,
+	spaceName: string,
+	visible: boolean
+) {
+	const searchInput = page.getByRole('textbox', {name: 'Search'});
+
+	await searchInput.fill(spaceName);
+
+	const option = page.getByRole('option', {name: spaceName});
+
+	if (visible) {
+		await expect(option).toBeVisible();
+	}
+	else {
+		await expect(option).toBeHidden();
+	}
+}
+
+async function viewAndEditContent(page: Page, title: string) {
+	const actionsButton = page.getByRole('button', {name: `${title} Actions`});
+
+	await actionsButton.click();
+
+	await page.getByRole('menuitem', {exact: true, name: 'View'}).click();
+
+	await expect(page.getByTestId('modal-header-name')).toHaveText(title);
+
+	await expect(
+		page
+			.frameLocator('iframe[title="Preview"]')
+			.getByLabel('Title (Read Only)')
+	).toHaveValue(title);
+
+	await page.locator('.modal').getByRole('button', {name: 'Close'}).click();
+
+	await actionsButton.click();
+
+	await page.getByRole('menuitem', {name: 'Edit'}).click();
+
+	await expect(page.getByLabel('Title')).toHaveValue(title);
+}
+
+async function openOverdueTasksList(page: Page, spaceName: string) {
+	await page.clock.install({time: Date.now() + 2 * 60 * 1000});
+
+	const overdueTasksCard = page.getByRole('button', {
+		name: /^Overdue Tasks/,
+	});
+
+	await expect(async () => {
+		await page.goto('/web/cms/dashboard');
+
+		await selectSpace(page, spaceName);
+
+		await expect(overdueTasksCard).toContainText('50% of 2 Workflow Tasks');
+	}).toPass();
+
+	await overdueTasksCard.click();
 }
 
 async function selectSpace(page: Page, spaceName: string) {
@@ -190,13 +413,9 @@ test.describe('Freshness section', () => {
 		'Stores the review date the user picked in their account time zone rather than the browser one',
 		{tag: ['@LPD-98462', '@LPD-104263']},
 		async ({apiHelpers, page}) => {
-			const spaceName = `space ${getRandomString()}`;
 			const title = `overdue ${getRandomString()}`;
 
-			await apiHelpers.headlessAssetLibrary.createAssetLibrary({
-				name: spaceName,
-				type: 'Space',
-			});
+			const space = await apiHelpers.headlessAssetLibrary.createSpace();
 
 			const overdueContent = await apiHelpers.objectEntry.postObjectEntry(
 				{
@@ -206,18 +425,18 @@ test.describe('Freshness section', () => {
 					title,
 				},
 				APPLICATION_NAME,
-				spaceName
+				space.name
 			);
 
 			apiHelpers.data.push({id: overdueContent.id, type: 'document'});
 
 			await page.goto('/web/cms/dashboard');
 
-			await selectSpace(page, spaceName);
+			await selectSpace(page, space.name);
 
 			await page.getByRole('button', {name: /^Overdue Reviews/}).click();
 
-			await updateReviewDate(page, title, DATE_INPUT);
+			await updateDate(page, title, ['Update Review Date'], DATE_INPUT);
 
 			await pollDate(apiHelpers, overdueContent.id, 'reviewDate');
 		}
@@ -249,14 +468,12 @@ test.describe('Freshness section', () => {
 			>[];
 
 			await test.step('Create overdue contents in two spaces', async () => {
-				await apiHelpers.headlessAssetLibrary.createAssetLibrary({
+				await apiHelpers.headlessAssetLibrary.createSpace({
 					name: firstSpaceName,
-					type: 'Space',
 				});
 
-				await apiHelpers.headlessAssetLibrary.createAssetLibrary({
+				await apiHelpers.headlessAssetLibrary.createSpace({
 					name: secondSpaceName,
-					type: 'Space',
 				});
 
 				const postOverdueContent = (spaceName: string, title: string) =>
@@ -326,7 +543,12 @@ test.describe('Freshness section', () => {
 			});
 
 			await test.step('Update a review date from the list', async () => {
-				await updateReviewDate(page, listTitle, DATE_INPUT);
+				await updateDate(
+					page,
+					listTitle,
+					['Update Review Date'],
+					DATE_INPUT
+				);
 
 				await pollDate(apiHelpers, overdueContents[2].id, 'reviewDate');
 
@@ -350,7 +572,12 @@ test.describe('Freshness section', () => {
 			});
 
 			await test.step('Update a review date from its row action', async () => {
-				await updateReviewDate(page, secondSpaceTitle, DATE_INPUT);
+				await updateDate(
+					page,
+					secondSpaceTitle,
+					['Update Dates', 'Review Date'],
+					DATE_INPUT
+				);
 
 				await pollDate(apiHelpers, overdueContents[1].id, 'reviewDate');
 
@@ -412,14 +639,12 @@ test.describe('Freshness section', () => {
 			>[];
 
 			await test.step('Create and expire contents in two spaces', async () => {
-				await apiHelpers.headlessAssetLibrary.createAssetLibrary({
+				await apiHelpers.headlessAssetLibrary.createSpace({
 					name: firstSpaceName,
-					type: 'Space',
 				});
 
-				await apiHelpers.headlessAssetLibrary.createAssetLibrary({
+				await apiHelpers.headlessAssetLibrary.createSpace({
 					name: secondSpaceName,
-					type: 'Space',
 				});
 
 				const postExpiredContent = async (
@@ -506,7 +731,12 @@ test.describe('Freshness section', () => {
 			});
 
 			await test.step('Update an expiration date from the list', async () => {
-				await updateExpirationDate(page, listTitle, DATE_INPUT);
+				await updateDate(
+					page,
+					listTitle,
+					['Update Expiration Date'],
+					DATE_INPUT
+				);
 
 				await pollDate(
 					apiHelpers,
@@ -538,7 +768,12 @@ test.describe('Freshness section', () => {
 			});
 
 			await test.step('Update an expiration date from its row action', async () => {
-				await updateExpirationDate(page, secondSpaceTitle, DATE_INPUT);
+				await updateDate(
+					page,
+					secondSpaceTitle,
+					['Update Dates', 'Expiration Date'],
+					DATE_INPUT
+				);
 
 				await pollDate(
 					apiHelpers,
@@ -612,9 +847,8 @@ test.describe('Quality section', () => {
 					expiredTitle: string,
 					referringTitle: string
 				) => {
-					await apiHelpers.headlessAssetLibrary.createAssetLibrary({
+					await apiHelpers.headlessAssetLibrary.createSpace({
 						name: spaceName,
-						type: 'Space',
 					});
 
 					const expiredContent =
@@ -711,16 +945,8 @@ test.describe('Quality section', () => {
 				).toBeVisible();
 			});
 
-			await test.step('Edit the content from the list', async () => {
-				await page
-					.getByRole('button', {name: `${referringTitle} Actions`})
-					.click();
-
-				await page.getByRole('menuitem', {name: 'Edit'}).click();
-
-				await expect(page.getByLabel('Title')).toHaveValue(
-					referringTitle
-				);
+			await test.step('View and edit the content from the page', async () => {
+				await viewAndEditContent(page, referringTitle);
 			});
 		}
 	);
@@ -737,12 +963,11 @@ test.describe('Quality section', () => {
 			let objectEntryId: number;
 
 			await test.step('Publish a content of a versioned content structure', async () => {
-				const space =
-					await apiHelpers.headlessAssetLibrary.createAssetLibrary({
+				const space = await apiHelpers.headlessAssetLibrary.createSpace(
+					{
 						name: spaceName,
-						settings: {},
-						type: 'Space',
-					});
+					}
+				);
 
 				const objectDefinitionAPIClient =
 					await apiHelpers.buildRestClient(ObjectDefinitionAPI);
@@ -857,22 +1082,8 @@ test.describe('Quality section', () => {
 				).toBeVisible();
 			});
 
-			await test.step('Offer only the edit action in the page', async () => {
-				await page
-					.getByRole('button', {name: `${title} Actions`})
-					.click();
-
-				const editMenuItem = page.getByRole('menuitem', {name: 'Edit'});
-
-				await expect(editMenuItem).toBeVisible();
-
-				await expect(
-					page.getByRole('menuitem', {name: 'View'})
-				).toBeHidden();
-
-				await editMenuItem.click();
-
-				await expect(page.getByLabel('Title')).toHaveValue(title);
+			await test.step('View and edit the content from the page', async () => {
+				await viewAndEditContent(page, title);
 			});
 
 			await test.step('Check the content leaves the list once the field is filled', async () => {
@@ -893,6 +1104,135 @@ test.describe('Quality section', () => {
 			});
 		}
 	);
+
+	test(
+		'Lists the approved assets nothing uses and drops a file once a content embeds it',
+		{tag: '@LPD-105769'},
+		async ({apiHelpers, page}) => {
+			const spaceName = `space ${getRandomString()}`;
+			const contentTitle = `content ${getRandomString()}`;
+			const fileTitle = `file ${getRandomString()}`;
+
+			let fileExternalReferenceCode: string;
+
+			await test.step('Publish a content and a file nothing uses', async () => {
+				await apiHelpers.headlessAssetLibrary.createSpace({
+					name: spaceName,
+				});
+
+				const content = await apiHelpers.objectEntry.postObjectEntry(
+					{
+						objectEntryFolderExternalReferenceCode: 'L_CONTENTS',
+						title: contentTitle,
+					},
+					APPLICATION_NAME,
+					spaceName
+				);
+
+				const file = await apiHelpers.objectEntry.postObjectEntry(
+					{
+						file: {
+							fileBase64: PNG_BASE64,
+							name: `${getRandomString()}.png`,
+						},
+						objectEntryFolderExternalReferenceCode: 'L_FILES',
+						title: fileTitle,
+					},
+					FILE_APPLICATION_NAME,
+					spaceName
+				);
+
+				fileExternalReferenceCode = file.externalReferenceCode;
+
+				for (const objectEntry of [content, file]) {
+					apiHelpers.data.push({
+						id: objectEntry.id,
+						type: 'document',
+					});
+
+					expect(objectEntry.id).toBeTruthy();
+				}
+			});
+
+			await test.step('Check the dashboard lists both as unlinked', async () => {
+				const unlinkedContentList = await openQualityList(page, {
+					cardTitle: 'Unlinked Content',
+					spaceName,
+					text: contentTitle,
+				});
+
+				await expect(
+					unlinkedContentList.getByText(
+						UNLINKED_CONTENT_ALERT_MESSAGE
+					)
+				).toBeVisible();
+
+				await expect(
+					unlinkedContentList.getByText(fileTitle, {exact: true})
+				).toBeVisible();
+
+				await expect(
+					unlinkedContentList.getByText(
+						'This asset is not used in any content or page.',
+						{exact: true}
+					)
+				).toHaveCount(2);
+			});
+
+			await test.step('Open the unlinked content page of the space', async () => {
+				await page
+					.getByRole('link', {name: 'View All Unlinked Content'})
+					.click();
+
+				await expect(page).toHaveURL(/unlinked-content\?groupId=/);
+
+				await expect(
+					page.getByText(UNLINKED_CONTENT_ALERT_MESSAGE)
+				).toBeVisible();
+
+				await expect(
+					page.getByText(contentTitle, {exact: true})
+				).toBeVisible();
+
+				await expect(
+					page.getByText(fileTitle, {exact: true})
+				).toBeVisible();
+			});
+
+			await test.step('View and edit the content from the page', async () => {
+				await viewAndEditContent(page, contentTitle);
+			});
+
+			await test.step('Check the file leaves the list once a content embeds it', async () => {
+				const embeddingContent =
+					await apiHelpers.objectEntry.postObjectEntry(
+						{
+							content: getDocumentHTML(fileExternalReferenceCode),
+							objectEntryFolderExternalReferenceCode:
+								'L_CONTENTS',
+							title: `content ${getRandomString()}`,
+						},
+						APPLICATION_NAME,
+						spaceName
+					);
+
+				apiHelpers.data.push({
+					id: embeddingContent.id,
+					type: 'document',
+				});
+
+				const unlinkedContentList = await openQualityList(page, {
+					cardTitle: 'Unlinked Content',
+					spaceName,
+					text: contentTitle,
+				});
+
+				await expect(
+					unlinkedContentList.getByText(fileTitle, {exact: true})
+				).toBeHidden();
+			});
+		}
+	);
 });
 
 test.describe('Operations section', () => {
@@ -906,9 +1246,8 @@ test.describe('Operations section', () => {
 			let draftTitle: string;
 
 			await test.step('Create contents in every status', async () => {
-				await apiHelpers.headlessAssetLibrary.createAssetLibrary({
+				await apiHelpers.headlessAssetLibrary.createSpace({
 					name: spaceName,
-					type: 'Space',
 				});
 
 				const postContent = async (body: object = {}) => {
@@ -1014,6 +1353,116 @@ test.describe('Operations section', () => {
 	);
 
 	test(
+		'Lists the overdue tasks of the selected space',
+		{tag: '@LPD-109713'},
+		async ({apiHelpers, page}) => {
+			await performUserSwitchViaApi(page, 'test');
+
+			const {
+				otherSpaceOverdueTitle,
+				overdueTitle,
+				pendingTitle,
+				space,
+				userAccount,
+			} = await addSpacesWithOverdueWorkflowTasks(apiHelpers);
+
+			await openOverdueTasksList(page, space.name);
+
+			const overdueTasksList = page.getByRole('region', {
+				name: 'Overdue Tasks',
+			});
+
+			await test.step('Check the overdue tasks of the space', async () => {
+				await expect(
+					overdueTasksList.getByRole('link', {name: overdueTitle})
+				).toBeVisible();
+				await expect(overdueTasksList).toContainText(
+					`Review · ${userAccount.name} · 0 Days Overdue`
+				);
+				await expect(overdueTasksList).toContainText(
+					'Showing 1 of 1 Items'
+				);
+				await expect(
+					overdueTasksList.getByText(pendingTitle)
+				).toBeHidden();
+				await expect(
+					overdueTasksList.getByText(otherSpaceOverdueTitle)
+				).toBeHidden();
+			});
+
+			await test.step('Show the same actions as the Tasks page', async () => {
+				await overdueTasksList
+					.getByRole('button', {name: /actions/i})
+					.click();
+
+				for (const name of [
+					'Approve',
+					'View',
+					'Assign to...',
+					'Update Due Date',
+				]) {
+					await expect(
+						page.getByRole('menuitem', {exact: true, name})
+					).toBeVisible();
+				}
+
+				for (const name of ['Assign to Me', 'Delete', 'Edit']) {
+					await expect(
+						page.getByRole('menuitem', {exact: true, name})
+					).toBeHidden();
+				}
+			});
+		}
+	);
+
+	test(
+		'Opens the Tasks page with the overdue tasks of the selected space from View All',
+		{tag: '@LPD-109713'},
+		async ({apiHelpers, page}) => {
+			const cmpProjectObjectDefinition =
+				await apiHelpers.objectAdmin.getObjectDefinitionByName(
+					'CMPProject'
+				);
+
+			test.skip(
+				Boolean(cmpProjectObjectDefinition),
+				'CMP overrides the CMS /tasks page with its own tabbed UI (LPD-112720).'
+			);
+
+			await performUserSwitchViaApi(page, 'test');
+
+			const {otherSpaceOverdueTitle, overdueTitle, pendingTitle, space} =
+				await addSpacesWithOverdueWorkflowTasks(apiHelpers);
+
+			await openOverdueTasksList(page, space.name);
+
+			await page
+				.getByRole('link', {name: 'View All Overdue Tasks'})
+				.click();
+
+			await expect(page).toHaveURL(
+				/cms\/tasks\?.*tasksSection_fdsConfig=.*dueDate.*scopeGroupId/
+			);
+
+			await expect(page.getByText(`Space: ${space.name}`)).toBeVisible();
+
+			await expect(
+				page.getByRole('button', {name: /^\d+\s*Overdue$/})
+			).toHaveAttribute('aria-pressed', 'true');
+
+			await expect(
+				page.getByRole('row').filter({hasText: overdueTitle})
+			).toBeVisible();
+			await expect(
+				page.getByRole('row').filter({hasText: pendingTitle})
+			).toBeHidden();
+			await expect(
+				page.getByRole('row').filter({hasText: otherSpaceOverdueTitle})
+			).toBeHidden();
+		}
+	);
+
+	test(
 		'Lists the drafts of the selected space not modified for more than 30 days',
 		{tag: '@LPD-101600'},
 		async ({apiHelpers, browser, page}) => {
@@ -1022,9 +1471,8 @@ test.describe('Operations section', () => {
 			const recentDraftTitle = `draft ${getRandomString()}`;
 
 			await test.step('Create a long-standing draft and a recent one', async () => {
-				await apiHelpers.headlessAssetLibrary.createAssetLibrary({
+				await apiHelpers.headlessAssetLibrary.createSpace({
 					name: spaceName,
-					type: 'Space',
 				});
 
 				const drafts = [];
@@ -1106,7 +1554,7 @@ test.describe('Operations section', () => {
 
 				await expect(
 					list.getByText(
-						`${LONG_STANDING_DRAFT_AGE_DAYS} days in draft`
+						`${LONG_STANDING_DRAFT_AGE_DAYS} Days in Draft`
 					)
 				).toBeVisible();
 
@@ -1142,6 +1590,120 @@ test.describe('Operations section', () => {
 					page.getByText(recentDraftTitle, {exact: true})
 				).toBeHidden();
 			});
+		}
+	);
+});
+
+test.describe('Permissions', () => {
+	test.beforeEach(async ({page}) => {
+		await performUserSwitchViaApi(page, 'test');
+	});
+
+	test(
+		'A Space Administrator only sees the data and the spaces they administer',
+		{tag: '@LPD-111502'},
+		async ({apiHelpers, page}) => {
+			const administeredSpaceName = `space ${getRandomString()}`;
+			const administeredTitle = `overdue ${getRandomString()}`;
+			const reviewedSpaceName = `space ${getRandomString()}`;
+			const reviewedTitle = `overdue ${getRandomString()}`;
+
+			const administeredSpace = await addSpaceWithOverdueContent(
+				apiHelpers,
+				administeredSpaceName,
+				administeredTitle
+			);
+
+			const reviewedSpace = await addSpaceWithOverdueContent(
+				apiHelpers,
+				reviewedSpaceName,
+				reviewedTitle
+			);
+
+			const user = await apiHelpers.headlessAdminUser.postUserAccount();
+
+			registerUserCredentials(user);
+
+			await addSpaceMember(
+				apiHelpers,
+				administeredSpace,
+				user,
+				'Asset Library Administrator'
+			);
+			await addSpaceMember(
+				apiHelpers,
+				reviewedSpace,
+				user,
+				'Asset Library Content Reviewer'
+			);
+
+			await performUserSwitchViaApi(page, user.alternateName);
+
+			await page.goto('/web/cms/home');
+
+			await page.getByRole('menuitem', {name: 'Dashboard'}).click();
+
+			await expect(
+				page.getByRole('button', {exact: true, name: 'Governance'})
+			).toBeVisible();
+
+			await test.step('Lists only the content of the administered space', async () => {
+				await page
+					.getByRole('button', {name: /^Overdue Reviews/})
+					.click();
+
+				const overdueReviewsList = page.getByRole('region', {
+					name: 'Overdue Reviews',
+				});
+
+				await expect(
+					overdueReviewsList.getByText(administeredTitle, {
+						exact: true,
+					})
+				).toBeVisible();
+
+				await expect(
+					overdueReviewsList.getByText(reviewedTitle, {exact: true})
+				).toBeHidden();
+			});
+
+			await test.step('Offers only the administered space in the filter', async () => {
+				await page
+					.getByRole('combobox', {name: 'Filter by Spaces'})
+					.click();
+
+				await expectSpaceOption(page, administeredSpaceName, true);
+				await expectSpaceOption(page, reviewedSpaceName, false);
+			});
+		}
+	);
+
+	test(
+		'A Space Content Reviewer does not see the Governance tab',
+		{tag: '@LPD-111502'},
+		async ({apiHelpers, page}) => {
+			await addSpaceMemberAndSwitch(
+				apiHelpers,
+				page,
+				`space ${getRandomString()}`,
+				'Asset Library Content Reviewer'
+			);
+
+			await expectNoDashboardAccess(page);
+		}
+	);
+
+	test(
+		'A Space Member does not see the Governance tab',
+		{tag: '@LPD-111502'},
+		async ({apiHelpers, page}) => {
+			await addSpaceMemberAndSwitch(
+				apiHelpers,
+				page,
+				`space ${getRandomString()}`
+			);
+
+			await expectNoDashboardAccess(page);
 		}
 	);
 });

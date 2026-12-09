@@ -233,19 +233,23 @@ public class DDMStructureLocalServiceTest extends BaseDDMServiceTestCase {
 		DDMStructure structure = ddmStructureTestHelper.addStructure(
 			ddmForm, StorageType.DEFAULT.getValue());
 
-		DDMDataProviderInstanceLink dataProviderInstanceLink =
+		List<DDMDataProviderInstanceLink> dataProviderInstanceLinks =
 			_ddmDataProviderInstanceLinkLocalService.
-				fetchDataProviderInstanceLink(
-					ddmDataProviderInstanceId, structure.getStructureId());
+				getDataProviderInstanceLinks(structure.getStructureId());
 
-		Assert.assertNotNull(dataProviderInstanceLink);
+		Assert.assertEquals(
+			dataProviderInstanceLinks.toString(), 1,
+			dataProviderInstanceLinks.size());
 
 		_ddmStructureLocalService.deleteStructure(structure);
 
-		Assert.assertNull(
+		dataProviderInstanceLinks =
 			_ddmDataProviderInstanceLinkLocalService.
-				fetchDataProviderInstanceLink(
-					ddmDataProviderInstanceId, structure.getStructureId()));
+				getDataProviderInstanceLinks(structure.getStructureId());
+
+		Assert.assertEquals(
+			dataProviderInstanceLinks.toString(), 0,
+			dataProviderInstanceLinks.size());
 	}
 
 	@Test
@@ -275,19 +279,23 @@ public class DDMStructureLocalServiceTest extends BaseDDMServiceTestCase {
 		DDMStructure structure = ddmStructureTestHelper.addStructure(
 			ddmForm, StorageType.DEFAULT.getValue());
 
-		DDMDataProviderInstanceLink dataProviderInstanceLink =
+		List<DDMDataProviderInstanceLink> dataProviderInstanceLinks =
 			_ddmDataProviderInstanceLinkLocalService.
-				fetchDataProviderInstanceLink(
-					ddmDataProviderInstanceId, structure.getStructureId());
+				getDataProviderInstanceLinks(structure.getStructureId());
 
-		Assert.assertNotNull(dataProviderInstanceLink);
+		Assert.assertEquals(
+			dataProviderInstanceLinks.toString(), 1,
+			dataProviderInstanceLinks.size());
 
 		_ddmStructureLocalService.deleteStructure(structure);
 
-		Assert.assertNull(
+		dataProviderInstanceLinks =
 			_ddmDataProviderInstanceLinkLocalService.
-				fetchDataProviderInstanceLink(
-					ddmDataProviderInstanceId, structure.getStructureId()));
+				getDataProviderInstanceLinks(structure.getStructureId());
+
+		Assert.assertEquals(
+			dataProviderInstanceLinks.toString(), 0,
+			dataProviderInstanceLinks.size());
 	}
 
 	@Test
@@ -831,9 +839,10 @@ public class DDMStructureLocalServiceTest extends BaseDDMServiceTestCase {
 			WorkflowConstants.STATUS_APPROVED, QueryUtil.ALL_POS,
 			QueryUtil.ALL_POS, StructureIdComparator.getInstance(true));
 
-		Assert.assertEquals(ddmStructures.toString(), 2, ddmStructures.size());
 		Assert.assertEquals("Events", getStructureName(ddmStructures.get(0)));
 		Assert.assertEquals("Event", getStructureName(ddmStructures.get(1)));
+
+		Assert.assertEquals(ddmStructures.toString(), 2, ddmStructures.size());
 	}
 
 	@Test
@@ -848,9 +857,10 @@ public class DDMStructureLocalServiceTest extends BaseDDMServiceTestCase {
 			WorkflowConstants.STATUS_APPROVED, QueryUtil.ALL_POS,
 			QueryUtil.ALL_POS, StructureIdComparator.getInstance(true));
 
-		Assert.assertEquals(ddmStructures.toString(), 2, ddmStructures.size());
 		Assert.assertEquals("To Do", getStructureName(ddmStructures.get(0)));
 		Assert.assertEquals("To Doing", getStructureName(ddmStructures.get(1)));
+
+		Assert.assertEquals(ddmStructures.toString(), 2, ddmStructures.size());
 	}
 
 	@Test

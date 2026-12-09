@@ -209,7 +209,6 @@ import com.liferay.portal.kernel.util.UnicodePropertiesBuilder;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.kernel.zip.ZipWriter;
-import com.liferay.portal.kernel.zip.ZipWriterFactory;
 import com.liferay.portal.language.override.service.PLOEntryLocalService;
 import com.liferay.portal.security.service.access.policy.model.SAPEntry;
 import com.liferay.portal.security.service.access.policy.service.SAPEntryLocalService;
@@ -369,8 +368,7 @@ public class BundleSiteInitializer implements SiteInitializer {
 		UserGroupLocalService userGroupLocalService,
 		UserLocalService userLocalService,
 		WorkflowDefinitionLinkLocalService workflowDefinitionLinkLocalService,
-		WorkflowDefinitionResource.Factory workflowDefinitionResourceFactory,
-		ZipWriterFactory zipWriterFactory) {
+		WorkflowDefinitionResource.Factory workflowDefinitionResourceFactory) {
 
 		_accountEntryLocalService = accountEntryLocalService;
 		_accountEntryOrganizationRelLocalService =
@@ -474,7 +472,6 @@ public class BundleSiteInitializer implements SiteInitializer {
 		_workflowDefinitionLinkLocalService =
 			workflowDefinitionLinkLocalService;
 		_workflowDefinitionResourceFactory = workflowDefinitionResourceFactory;
-		_zipWriterFactory = zipWriterFactory;
 
 		BundleWiring bundleWiring = _siteBundle.adapt(BundleWiring.class);
 
@@ -567,7 +564,6 @@ public class BundleSiteInitializer implements SiteInitializer {
 		}
 		finally {
 			BatchEngineUnitThreadLocal.setFileName(StringPool.BLANK);
-			ServiceContextThreadLocal.popServiceContext();
 		}
 
 		if (_log.isInfoEnabled()) {
@@ -923,7 +919,7 @@ public class BundleSiteInitializer implements SiteInitializer {
 			return;
 		}
 
-		ZipWriter zipWriter = _zipWriterFactory.getZipWriter();
+		ZipWriter zipWriter = new ZipWriter();
 
 		while (enumeration.hasMoreElements()) {
 			URL url = enumeration.nextElement();
@@ -1117,7 +1113,7 @@ public class BundleSiteInitializer implements SiteInitializer {
 			return;
 		}
 
-		ZipWriter zipWriter = _zipWriterFactory.getZipWriter();
+		ZipWriter zipWriter = new ZipWriter();
 
 		while (enumeration.hasMoreElements()) {
 			URL url = enumeration.nextElement();
@@ -1199,7 +1195,7 @@ public class BundleSiteInitializer implements SiteInitializer {
 			return;
 		}
 
-		ZipWriter zipWriter = _zipWriterFactory.getZipWriter();
+		ZipWriter zipWriter = new ZipWriter();
 
 		while (enumeration.hasMoreElements()) {
 			URL url = enumeration.nextElement();
@@ -1630,6 +1626,13 @@ public class BundleSiteInitializer implements SiteInitializer {
 				filterByJSONObject.getString("value"));
 		}
 
+		JSONArray filtersJSONArray = unicodePropertiesJSONObject.getJSONArray(
+			"filters");
+
+		if (!JSONUtil.isEmpty(filtersJSONArray)) {
+			map.put("filters", filtersJSONArray.toString());
+		}
+
 		Object[] orderByObjects = JSONUtil.toObjectArray(
 			unicodePropertiesJSONObject.getJSONArray("orderBy"));
 
@@ -1639,24 +1642,6 @@ public class BundleSiteInitializer implements SiteInitializer {
 			map.put(
 				orderByJSONObject.getString("key"),
 				orderByJSONObject.getString("value"));
-		}
-
-		String[] assetTagNames = JSONUtil.toStringArray(
-			assetListJSONObject.getJSONArray("assetTagNames"));
-
-		for (int i = 0; i < assetTagNames.length; i++) {
-			map.put("queryValues" + i, assetTagNames[i]);
-
-			Object[] queryObjects = JSONUtil.toObjectArray(
-				unicodePropertiesJSONObject.getJSONArray("query"));
-
-			for (Object queryObject : queryObjects) {
-				JSONObject queryJSONObject = (JSONObject)queryObject;
-
-				map.put(
-					queryJSONObject.getString("key"),
-					queryJSONObject.getString("value"));
-			}
 		}
 
 		if (assetListEntry == null) {
@@ -4849,7 +4834,7 @@ public class BundleSiteInitializer implements SiteInitializer {
 			return;
 		}
 
-		List<Long> roleIds = new ArrayList<>();
+		List<String> roleExternalReferenceCodes = new ArrayList<>();
 
 		for (int i = 0; i < accessToControlMenuRoleNamesJSONArray.length();
 			 i++) {
@@ -4868,11 +4853,12 @@ public class BundleSiteInitializer implements SiteInitializer {
 				continue;
 			}
 
-			roleIds.add(role.getRoleId());
+			roleExternalReferenceCodes.add(role.getExternalReferenceCode());
 		}
 
 		_menuAccessConfigurationManager.updateMenuAccessConfiguration(
-			serviceContext.getScopeGroupId(), ArrayUtil.toStringArray(roleIds),
+			serviceContext.getScopeGroupId(),
+			ArrayUtil.toStringArray(roleExternalReferenceCodes),
 			jsonObject.getBoolean("showControlMenuByRole"));
 	}
 
@@ -4922,7 +4908,7 @@ public class BundleSiteInitializer implements SiteInitializer {
 			return;
 		}
 
-		ZipWriter zipWriter = _zipWriterFactory.getZipWriter();
+		ZipWriter zipWriter = new ZipWriter();
 
 		while (enumeration.hasMoreElements()) {
 			URL url = enumeration.nextElement();
@@ -6151,39 +6137,46 @@ public class BundleSiteInitializer implements SiteInitializer {
 
 		ServiceContextThreadLocal.pushServiceContext(serviceContext);
 
-		List<R> rList = new ArrayList<>();
-		Map<R, List<R>> rMap = _createRMap(serviceContext);
+		try {
+			List<R> rList = new ArrayList<>();
+			Map<R, List<R>> rMap = _createRMap(serviceContext);
 
-		while (rList.size() != rMap.size()) {
-			int size = rList.size();
+			while (rList.size() != rMap.size()) {
+				int size = rList.size();
 
-			for (Map.Entry<R, List<R>> entry : rMap.entrySet()) {
-				R r = entry.getKey();
+				for (Map.Entry<R, List<R>> entry : rMap.entrySet()) {
+					R r = entry.getKey();
 
-				if (rList.contains(r) || !rList.containsAll(entry.getValue())) {
-					continue;
+					if (rList.contains(r) ||
+						!rList.containsAll(entry.getValue())) {
+
+						continue;
+					}
+
+					long startTime = System.currentTimeMillis();
+
+					r._unsafeRunnable.run();
+
+					if (_log.isInfoEnabled()) {
+						_log.info(
+							StringBundler.concat(
+								"Invoking ", r._name, " took ",
+								System.currentTimeMillis() - startTime, " ms"));
+					}
+
+					rList.add(r);
 				}
 
-				long startTime = System.currentTimeMillis();
-
-				r._unsafeRunnable.run();
-
-				if (_log.isInfoEnabled()) {
-					_log.info(
-						StringBundler.concat(
-							"Invoking ", r._name, " took ",
-							System.currentTimeMillis() - startTime, " ms"));
+				if (size == rList.size()) {
+					throw new InitializationException("Circular dependency");
 				}
-
-				rList.add(r);
 			}
 
-			if (size == rList.size()) {
-				throw new InitializationException("Circular dependency");
-			}
+			_updateGroupSiteInitializerKey(groupId);
 		}
-
-		_updateGroupSiteInitializerKey(groupId);
+		finally {
+			ServiceContextThreadLocal.popServiceContext();
+		}
 	}
 
 	private void _publishObjectDefinitions(
@@ -6633,7 +6626,6 @@ public class BundleSiteInitializer implements SiteInitializer {
 		_workflowDefinitionLinkLocalService;
 	private final WorkflowDefinitionResource.Factory
 		_workflowDefinitionResourceFactory;
-	private final ZipWriterFactory _zipWriterFactory;
 
 	private class R {
 

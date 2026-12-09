@@ -105,14 +105,13 @@ public class UpgradeProcessFactoryTest {
 	@Test
 	public void testAlterColumnName() throws Exception {
 		UpgradeProcess upgradeProcess = UpgradeProcessFactory.alterColumnName(
-			_TABLE_NAME_1, "typeLong", "newTypeLong LONG null");
+			_TABLE_NAME_1, "typeLong", "newTypeLong");
 
 		_assertUpgrade(
 			UpgradeProcessFactoryTest.class,
 			StringBundler.concat(
 				"Modifying table ", _TABLE_NAME_1,
-				" to alter the name of the column typeLong to newTypeLong ",
-				"LONG null"),
+				" to alter the name of the column typeLong to newTypeLong"),
 			upgradeProcess);
 
 		Assert.assertTrue(
@@ -246,8 +245,7 @@ public class UpgradeProcessFactoryTest {
 			protected UpgradeStep[] getPostUpgradeSteps() {
 				return new UpgradeStep[] {
 					UpgradeProcessFactory.alterColumnName(
-						_TABLE_NAME_1, "newColumn",
-						"newColumnModified LONG null")
+						_TABLE_NAME_1, "newColumn", "newColumnModified")
 				};
 			}
 
@@ -264,9 +262,6 @@ public class UpgradeProcessFactoryTest {
 
 		UpgradeStep[] upgradeSteps = upgradeProcess.getUpgradeSteps();
 
-		Assert.assertEquals(
-			Arrays.toString(upgradeSteps), 4, upgradeSteps.length);
-
 		_assertUpgrade(
 			upgradeProcess.getClass(),
 			StringBundler.concat(
@@ -280,6 +275,9 @@ public class UpgradeProcessFactoryTest {
 				" to drop the columns [typeDate]"),
 			(UpgradeProcess)upgradeSteps[1]);
 
+		Assert.assertEquals(
+			Arrays.toString(upgradeSteps), 4, upgradeSteps.length);
+
 		upgradeProcess.upgrade();
 
 		_assertUpgrade(
@@ -287,7 +285,7 @@ public class UpgradeProcessFactoryTest {
 			StringBundler.concat(
 				"Modifying table ", _TABLE_NAME_1,
 				" to alter the name of the column newColumn to ",
-				"newColumnModified LONG null"),
+				"newColumnModified"),
 			(UpgradeProcess)upgradeSteps[3]);
 
 		Assert.assertTrue(
@@ -317,9 +315,6 @@ public class UpgradeProcessFactoryTest {
 
 		UpgradeStep[] upgradeSteps = upgradeProcess.getUpgradeSteps();
 
-		Assert.assertEquals(
-			Arrays.toString(upgradeSteps), 3, upgradeSteps.length);
-
 		_assertUpgrade(
 			upgradeProcess.getClass(),
 			StringBundler.concat(
@@ -332,6 +327,9 @@ public class UpgradeProcessFactoryTest {
 				"Modifying table ", _TABLE_NAME_1,
 				" to drop the columns [typeDate]"),
 			(UpgradeProcess)upgradeSteps[1]);
+
+		Assert.assertEquals(
+			Arrays.toString(upgradeSteps), 3, upgradeSteps.length);
 
 		upgradeProcess.upgrade();
 

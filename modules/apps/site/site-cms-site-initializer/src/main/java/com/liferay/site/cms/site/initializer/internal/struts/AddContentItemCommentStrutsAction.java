@@ -13,10 +13,10 @@ import com.liferay.portal.kernel.model.ClassName;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.service.ClassNameLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
-import com.liferay.portal.kernel.service.ServiceContextFunction;
 import com.liferay.portal.kernel.servlet.ServletResponseUtil;
 import com.liferay.portal.kernel.struts.StrutsAction;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
+import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.WebKeys;
 import com.liferay.site.cms.site.initializer.internal.util.CommentUtil;
@@ -70,9 +70,12 @@ public class AddContentItemCommentStrutsAction implements StrutsAction {
 		User user = themeDisplay.getUser();
 
 		Function<String, ServiceContext> serviceContextFunction =
-			new ServiceContextFunction(httpServletRequest);
+			CommentUtil.getServiceContextFunction(
+				className1, classPK, null, httpServletRequest);
 
-		String body = ParamUtil.getString(httpServletRequest, "body");
+		String body = CommentUtil.getSanitizedBody(
+			ParamUtil.getString(httpServletRequest, "body"), className1,
+			classPK, _discussionPermission, themeDisplay);
 		long parentCommentId = ParamUtil.getLong(
 			httpServletRequest, "parentCommentId");
 
@@ -91,6 +94,8 @@ public class AddContentItemCommentStrutsAction implements StrutsAction {
 		}
 
 		Comment comment = _commentManager.fetchComment(commentId);
+
+		httpServletResponse.setContentType(ContentTypes.APPLICATION_JSON);
 
 		ServletResponseUtil.write(
 			httpServletResponse,

@@ -58,6 +58,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.http.client.utils.URIBuilder;
 
 import org.dom4j.DocumentException;
 import org.dom4j.Element;
@@ -308,6 +309,15 @@ public abstract class BaseTopLevelBuild
 			return null;
 		}
 
+		if (!JenkinsAPIUtil.isBuildAvailable(controllerBuildURL)) {
+			System.out.println(
+				JenkinsResultsParserUtil.combine(
+					"WARNING: Controller build ", controllerBuildURL,
+					" was discarded"));
+
+			return null;
+		}
+
 		_controllerBuild = BuildFactory.newBuild(controllerBuildURL, null);
 
 		return _controllerBuild;
@@ -448,16 +458,6 @@ public abstract class BaseTopLevelBuild
 		}
 
 		return jobSummaryDir;
-	}
-
-	@Override
-	public int getJobVariantsDownstreamBuildCount(
-		List<String> jobVariants, String result, String status) {
-
-		List<Build> jobVariantsDownstreamBuilds =
-			getJobVariantsDownstreamBuilds(jobVariants, result, status);
-
-		return jobVariantsDownstreamBuilds.size();
 	}
 
 	@Override
@@ -725,8 +725,13 @@ public abstract class BaseTopLevelBuild
 		}
 
 		try {
+			URIBuilder uriBuilder = JenkinsResultsParserUtil.newURIBuilder(
+				buildURL + "/api/json");
+
+			uriBuilder.addParameter("tree", "result");
+
 			JSONObject buildJSONObject = JenkinsResultsParserUtil.toJSONObject(
-				buildURL + "/api/json?tree=result");
+				uriBuilder.toString());
 
 			if (!JenkinsResultsParserUtil.isNullOrEmpty(
 					buildJSONObject.optString("result", null))) {
@@ -981,8 +986,14 @@ public abstract class BaseTopLevelBuild
 
 		if (!cachedBuildURLs.isEmpty()) {
 			for (String cachedBuildURL : cachedBuildURLs) {
-				Build downstreamBuild = BuildFactory.newBuild(
-					cachedBuildURL, null, this);
+				Build downstreamBuild = _newCachedDownstreamBuild(
+					cachedBuildURL,
+					JenkinsResultsParserUtil.getProperty(
+						properties, cachedBuildURL));
+
+				if (downstreamBuild == null) {
+					continue;
+				}
 
 				downstreamBuild.setBuildCached(true);
 
@@ -1198,27 +1209,9 @@ public abstract class BaseTopLevelBuild
 		if (allCurrentBuildFailureElements.isEmpty() &&
 			!upstreamBuildFailureElements.isEmpty()) {
 
-			String uniqueFailureMessage =
-				"This pull contains no unique failures.";
-
-			if (this instanceof PullRequestPortalTopLevelBuild) {
-				PullRequestPortalTopLevelBuild pullRequestPortalTopLevelBuild =
-					(PullRequestPortalTopLevelBuild)this;
-
-				String stableJobResult =
-					pullRequestPortalTopLevelBuild.getStableJobResult();
-
-				if ((stableJobResult != null) &&
-					!stableJobResult.equals("SUCCESS")) {
-
-					uniqueFailureMessage = JenkinsResultsParserUtil.combine(
-						"This pull contains no unique failures. However, the ",
-						"stable suite failed.");
-				}
-			}
-
 			buildFailureElements.add(
-				Dom4JUtil.getNewElement("h4", null, uniqueFailureMessage));
+				Dom4JUtil.getNewElement(
+					"h4", null, "This pull contains no unique failures."));
 		}
 		else {
 			String failureTitle = "Failures unique to this pull:";
@@ -2636,6 +2629,88 @@ public abstract class BaseTopLevelBuild
 		return totalReinvocationCount;
 	}
 
+	private Build _newCachedDownstreamBuild(String buildURL) {
+		if (!JenkinsAPIUtil.isBuildAvailable(buildURL)) {
+			System.out.println(
+				JenkinsResultsParserUtil.combine(
+					"Unable to use reused build ", buildURL,
+					" because it was discarded and has no cached build ",
+					"report"));
+
+			return null;
+		}
+
+		return BuildFactory.newBuild(buildURL, null, this);
+	}
+
+	private Build _newCachedDownstreamBuild(
+		String buildURL, String s3ObjectPath) {
+
+		if (JenkinsResultsParserUtil.isNullOrEmpty(s3ObjectPath)) {
+			return _newCachedDownstreamBuild(buildURL);
+		}
+
+		try {
+			String buildReportContent = CloudBucketUtil.readS3Object(
+				s3ObjectPath);
+
+			if (JenkinsResultsParserUtil.isNullOrEmpty(buildReportContent)) {
+				return _newCachedDownstreamBuild(buildURL);
+			}
+
+			Matcher matcher = _buildReportsS3ObjectPathPattern.matcher(
+				s3ObjectPath);
+
+			if (!matcher.matches()) {
+				return _newCachedDownstreamBuild(buildURL);
+			}
+
+			String batchName = matcher.group("batchName");
+
+			JSONObject buildReportJSONObject = new JSONObject(
+				buildReportContent);
+
+			JSONObject producerBuildReportJSONObject =
+				buildReportJSONObject.optJSONObject("producer_build_report");
+
+			if (producerBuildReportJSONObject != null) {
+				buildReportJSONObject = producerBuildReportJSONObject;
+
+				JSONObject buildParametersJSONObject =
+					buildReportJSONObject.optJSONObject("buildParameters");
+
+				if (buildParametersJSONObject != null) {
+					batchName = buildParametersJSONObject.optString(
+						"JOB_VARIANT", batchName);
+				}
+			}
+
+			if (JenkinsResultsParserUtil.isNullOrEmpty(
+					buildReportJSONObject.optString("result"))) {
+
+				return _newCachedDownstreamBuild(buildURL);
+			}
+
+			DownstreamBuildReport cachedDownstreamBuildReport =
+				BuildReportFactory.newDownstreamBuildReport(
+					batchName, buildReportJSONObject, null);
+
+			if (cachedDownstreamBuildReport != null) {
+				cachedDownstreamBuildReport.setS3ObjectPath(s3ObjectPath);
+
+				return BuildFactory.newBuild(cachedDownstreamBuildReport, this);
+			}
+		}
+		catch (IOException | JSONException exception) {
+			System.out.println(
+				JenkinsResultsParserUtil.combine(
+					"Unable to read cached build report ", s3ObjectPath, ": ",
+					exception.getMessage()));
+		}
+
+		return _newCachedDownstreamBuild(buildURL);
+	}
+
 	private static final FailureMessageGenerator[] _FAILURE_MESSAGE_GENERATORS =
 		{
 			new CITestSuiteValidationFailureMessageGenerator(),
@@ -2675,6 +2750,8 @@ public abstract class BaseTopLevelBuild
 		"https://test-1-0.liferay.com/userContent/reports/ci-system-status" +
 			"/index.html";
 
+	private static final Pattern _buildReportsS3ObjectPathPattern =
+		Pattern.compile(".+/(?<batchName>[^/]+)/[^/]+");
 	private static final Pattern _downstreamBuildURLPattern = Pattern.compile(
 		"[\\'\\\"](?<jobVariant>[^\\'\\\"]+)[\\'\\\"] (completed|started) at " +
 			"(?<url>.+/job/(?<jobName>[^/]+)/.+)\\.");

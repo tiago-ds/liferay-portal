@@ -1,63 +1,63 @@
 import * as API from 'shared/api';
 import * as breadcrumbs from 'shared/util/breadcrumbs';
+import processingStateReducedMotionURL from '../../../images/states/lifecycle_processing_state_reduced_motion.svg?url';
+import processingStateURL from '../../../images/states/lifecycle_processing_state.svg?url';
 import AccountsDataSet from 'shared/components/accounts-data-set/AccountsDataSet';
 import BasePage from 'shared/components/base-page';
-import DataSourceEmptyState from 'shared/components/DataSourceEmptyState';
-import ErrorPage from 'shared/pages/ErrorPage';
+import ClayEmptyState from '@clayui/empty-state';
+import ErrorDisplay from 'shared/components/ErrorDisplay';
 import FilterPicker from '../components/FilterPicker';
 import getCN from 'classnames';
 import LifecycleSwitchPanel, {
 	LifecyclePanelView,
 } from 'lifecycle/components/LifecycleSwitchPanel';
 import LifecycleChart from 'lifecycle/components/LifecycleChart';
+import LifecycleNotFound from 'lifecycle/components/LifecycleNotFound';
 import LifecycleSticker from 'lifecycle/components/LifecycleSticker';
+import LifecyclesPage from 'lifecycle/components/LifecyclesPage';
 import TrailingNinetyDayRange from 'shared/components/TrailingNinetyDayRange';
 import Loading from 'shared/components/Loading';
-import NoResultsDisplay from 'shared/components/NoResultsDisplay';
 import OverviewSection from '../components/OverviewSection';
 import React, {useContext, useRef, useState} from 'react';
 import SegmentDropdown from 'shared/components/SegmentDropdown';
-import {
-	AccountMetricType,
-	IAccountMetric,
-} from 'contacts/pages/account/utils/types';
 import {ChannelContext} from 'shared/context/channel';
 import {ClayButtonWithIcon} from '@clayui/button';
 import {
 	LifecycleContextProvider,
 	useLifecycle,
 } from '../context/LifecycleContext';
-import {NoDataSourcesEmptyState} from 'lifecycle/components/LifecycleEmptyStates';
-import {useParams} from 'react-router-dom';
-import {RangeKeyTimeRanges, Sizes} from 'shared/util/constants';
-import {Routes, toRoute} from 'shared/util/router';
+import {
+	ConfigureLifecycleEmptyState,
+	LifecycleAccountDataEmptyState,
+} from 'lifecycle/components/LifecycleEmptyStates';
+import {RangeKeyTimeRanges} from 'shared/util/constants';
 import {SectionHeader} from 'shared/components/SectionHeader';
-import {useCurrentUser} from 'shared/hooks/useCurrentUser';
-import {useDataSources} from 'shared/context/dataSources';
+import {useLifecycleAccountData} from 'lifecycle/hooks/useLifecycleAccountData';
 import {useLifecycleActions} from 'lifecycle/hooks/useLifecycleActions';
 import {useRequest} from 'shared/hooks/useRequest';
 import {useSegmentFilter} from 'shared/hooks/useSegmentFilter';
+import {noop} from 'lodash';
+import {AccountDataStatus} from 'lifecycle/utils/types';
+import {usePageConfig} from 'shared/context/pageConfig';
+import {setUriQueryValues} from 'shared/util/url';
 
 const ProcessingLifecycleEmptyState = () => (
-	<NoResultsDisplay
-		description={Liferay.Language.get(
-			'your-configuration-is-complete.-metrics-will-appear-in-the-dashboard-once-processing-is-complete'
-		)}
-		displayCard
-		icon={{
-			border: false,
-			size: Sizes.XXXLarge,
-			symbol: 'ac_no_sites',
-		}}
-		spacer
-		title={Liferay.Language.get('your-dashboard-is-almost-ready')}
-	/>
+	<div className="card mt-4 py-8">
+		<ClayEmptyState
+			description={Liferay.Language.get(
+				'your-configuration-is-complete.-metrics-will-appear-in-the-dashboard-once-processing-is-complete'
+			)}
+			imgSrc={processingStateURL}
+			imgSrcReducedMotion={processingStateReducedMotionURL}
+			title={Liferay.Language.get('your-dashboard-is-almost-ready')}
+		/>
+	</div>
 );
 
 const LifecycleOverview = () => {
-	const {filters, lifecycleId} = useLifecycle();
+	const {groupId} = usePageConfig();
 
-	const {groupId} = useParams();
+	const {filters, lifecycleId} = useLifecycle();
 
 	const {data: overviewData, loading: overviewLoading} = useRequest({
 		dataSourceFn: API.lifecycle.fetchOverviewMetrics,
@@ -72,10 +72,18 @@ const LifecycleOverview = () => {
 	return <OverviewSection loading={overviewLoading} metrics={overviewData} />;
 };
 
-const LifecycleStagesSection = () => {
-	const {filters, lifecycleId} = useLifecycle();
+interface ILifecycleStagesSectionProps {
+	description?: string;
+	name?: string;
+}
 
-	const {groupId} = useParams();
+const LifecycleStagesSection = ({
+	description,
+	name,
+}: ILifecycleStagesSectionProps) => {
+	const {groupId} = usePageConfig();
+
+	const {filters, lifecycleId} = useLifecycle();
 
 	const {segmentId} = useSegmentFilter();
 
@@ -96,17 +104,19 @@ const LifecycleStagesSection = () => {
 
 	return (
 		<LifecycleChart
+			description={description}
 			error={!!stagesError}
 			loading={stagesLoading}
+			name={name}
 			stages={stagesData}
 		/>
 	);
 };
 
 const LifecycleAccounts = () => {
-	const {filters, lifecycleId, stageSelectionNonce} = useLifecycle();
+	const {channelId, groupId} = usePageConfig();
 
-	const {channelId, groupId} = useParams();
+	const {filters, lifecycleId, stageSelectionNonce} = useLifecycle();
 
 	const {segmentId, segmentName} = useSegmentFilter();
 
@@ -135,15 +145,40 @@ const LifecycleAccounts = () => {
 };
 
 const BaseLifecycle = () => {
-	const currentUser = useCurrentUser();
+	const config = usePageConfig();
+
+	const {
+		channelId,
+		currentUser,
+		editLifecycleURL,
+		groupId,
+		params: {lifecycleId: lifecycleIdParam},
+	} = config;
 	const {selectedChannel} = useContext(ChannelContext);
 
-	const {channelId, groupId, lifecycleId} = useParams();
-
-	const {empty: noDataSources, loading: dataSourcesLoading} =
-		useDataSources();
+	const {refetch: refetchAccountData, status: accountDataStatus} =
+		useLifecycleAccountData();
 
 	const {segmentId, segmentName, setSegment} = useSegmentFilter();
+
+	const {
+		data: defaultLifecycles,
+		error: defaultLifecyclesError,
+		loading: defaultLifecyclesLoading,
+		refetch: refetchDefaultLifecycles,
+	} = useRequest({
+		dataSourceFn: API.lifecycle.fetchLifecycles,
+		resetStateIfSkipingRequest: true,
+		skipRequest: !!lifecycleIdParam,
+		variables: {
+			channelId,
+			defaultAccountLifecycle: true,
+			groupId: groupId!,
+		},
+	});
+
+	const lifecycleId =
+		lifecycleIdParam ?? defaultLifecycles?.[0]?.externalReferenceCode;
 
 	const {
 		data: lifecycle,
@@ -151,6 +186,8 @@ const BaseLifecycle = () => {
 		loading: lifecycleLoading,
 	} = useRequest({
 		dataSourceFn: API.lifecycle.fetchLifecycle,
+		resetStateIfSkipingRequest: true,
+		skipRequest: !lifecycleId,
 		variables: {groupId: groupId!, lifecycleId: lifecycleId!},
 	});
 
@@ -172,126 +209,112 @@ const BaseLifecycle = () => {
 		}));
 
 	const defaultAccountLifecycle = defaultLifecycleId
-		? defaultLifecycleId === lifecycleId
+		? defaultLifecycleId === lifecycle?.id
 		: lifecycle?.defaultAccountLifecycle;
 
 	const openLifecycle = lifecycle && {...lifecycle, defaultAccountLifecycle};
 
-	const actions = useLifecycleActions({
-		lifecycle: openLifecycle,
-		onDefaultChange: () => changeDefault(lifecycleId!),
-		onShowDetails: () =>
-			setPanelView({lifecycleId: lifecycleId!, type: 'details'}),
-	});
+	const refreshDefault = () =>
+		API.lifecycle
+			.fetchLifecycles({
+				channelId,
+				defaultAccountLifecycle: true,
+				groupId: groupId!,
+			})
+			.then((lifecycles) => {
+				const nextDefault = lifecycles.find(
+					({defaultAccountLifecycle}) => defaultAccountLifecycle
+				);
+
+				if (nextDefault) {
+					changeDefault(nextDefault.id);
+				}
+			})
+			.catch(noop);
+
+	const {actions, deleteLifecycleModal, manageNotificationsModal} =
+		useLifecycleActions({
+			lifecycle: openLifecycle,
+			onDefaultChange: () => changeDefault(lifecycle!.id),
+			onShowDetails: () =>
+				setPanelView({lifecycleId: lifecycle!.id, type: 'details'}),
+		});
 
 	const processing = lifecycle?.processedDate == null;
 
-	const {data: accountMetrics, loading: accountMetricsLoading} = useRequest({
-		dataSourceFn: API.accounts.fetchMetrics,
-		skipRequest: noDataSources,
-		variables: {channelId: channelId!, groupId: groupId!},
-	});
-
-	const totalAccounts =
-		(accountMetrics as IAccountMetric[] | undefined)?.find(
-			(metric) => metric.metricType === AccountMetricType.Total
-		)?.value ?? 0;
-
 	const authorized = currentUser.isAdmin();
 
-	const loading = dataSourcesLoading || lifecycleLoading;
+	const newLifecycleActions = [
+		{
+			button: true,
+			className: 'rounded-lg',
+			displayType: 'primary',
+			href: setUriQueryValues(
+				{backLifecycleId: lifecycleId},
+				editLifecycleURL
+			),
+			label: Liferay.Language.get('new-lifecycle'),
+		},
+	];
 
-	const title = lifecycle?.name || Liferay.Language.get('lifecycles');
+	const title = lifecycle?.name ?? '';
 
-	const hasContent =
-		!loading &&
-		!noDataSources &&
-		!processing &&
-		!accountMetricsLoading &&
-		!!totalAccounts;
-
-	const renderBody = () => {
-		if (loading) {
-			return <Loading />;
-		}
-
-		if (noDataSources) {
-			return (
-				<NoDataSourcesEmptyState
-					authorized={authorized}
-					groupId={groupId!}
-				/>
-			);
-		}
-
-		if (processing) {
-			return <ProcessingLifecycleEmptyState />;
-		}
-
-		if (accountMetricsLoading) {
-			return <Loading />;
-		}
-
-		if (!totalAccounts) {
-			return (
-				<DataSourceEmptyState
-					authorized={authorized}
-					description={
-						authorized
-							? Liferay.Language.get(
-									'connect-a-data-source-containing-account-data'
-								)
-							: Liferay.Language.get(
-									'contact-an-administrator-to-connect-a-data-source-containing-account-data'
-								)
-					}
-					groupId={groupId!}
-					title={Liferay.Language.get('no-account-data-available')}
-				/>
-			);
-		}
-
+	if (
+		accountDataStatus === AccountDataStatus.Loading ||
+		(lifecycleId ? lifecycleLoading : defaultLifecyclesLoading)
+	) {
 		return (
-			<>
-				<LifecycleOverview />
-
-				<LifecycleStagesSection />
-
-				<LifecycleAccounts />
-			</>
-		);
-	};
-
-	if (!lifecycleLoading && (lifecycleError || !lifecycle)) {
-		return (
-			<ErrorPage
-				href={toRoute(Routes.LIFECYCLE, {channelId, groupId})}
-				linkLabel={Liferay.Language.get('go-to-lifecycles')}
-				message={Liferay.Language.get(
-					'the-lifecycle-you-are-looking-for-does-not-exist'
-				)}
-				subtitle={Liferay.Language.get('lifecycle-not-found')}
-			/>
+			<LifecyclesPage showTitle={false}>
+				<Loading />
+			</LifecyclesPage>
 		);
 	}
 
+	if (accountDataStatus !== AccountDataStatus.Ready) {
+		return (
+			<LifecyclesPage>
+				<LifecycleAccountDataEmptyState
+					authorized={authorized}
+					onReload={refetchAccountData}
+					status={accountDataStatus}
+				/>
+			</LifecyclesPage>
+		);
+	}
+
+	if (!lifecycleId) {
+		return (
+			<LifecyclesPage>
+				{defaultLifecyclesError ? (
+					<ErrorDisplay onReload={refetchDefaultLifecycles} spacer />
+				) : (
+					<ConfigureLifecycleEmptyState />
+				)}
+			</LifecyclesPage>
+		);
+	}
+
+	if (lifecycleError || !lifecycle) {
+		return <LifecycleNotFound />;
+	}
+
 	return (
-		<BasePage documentTitle={title}>
+		<BasePage documentTitle={title || Liferay.Language.get('lifecycles')}>
 			<LifecycleContextProvider
 				key={lifecycleId}
-				lifecycleId={lifecycleId}
+				lifecycleId={lifecycle?.id}
 			>
 				<BasePage.Header
 					breadcrumbs={[
-						breadcrumbs.getHome({
-							channelId: channelId!,
-							groupId: groupId!,
-							label: selectedChannel?.name,
-						}),
-						breadcrumbs.getLifecycles({
-							channelId: channelId!,
-							groupId: groupId!,
-						}),
+						breadcrumbs.getHome(
+							{
+								channelId: channelId!,
+								groupId: groupId!,
+								label: selectedChannel?.name,
+							},
+							config
+						),
+						breadcrumbs.getLifecycles(config),
 						...(lifecycle?.name
 							? [
 									breadcrumbs.getEntityName({
@@ -342,9 +365,17 @@ const BaseLifecycle = () => {
 								title={Liferay.Language.get('switch-dashboard')}
 							/>
 						</BasePage.Header.TitleSection>
+
+						{authorized && (
+							<BasePage.Header.Section className="mb-3">
+								<BasePage.Header.PageActions
+									actions={newLifecycleActions}
+								/>
+							</BasePage.Header.Section>
+						)}
 					</BasePage.Row>
 				</BasePage.Header>
-				{hasContent && (
+				{!processing && (
 					<BasePage.SubHeader fluid>
 						<div className="d-flex justify-content-between w-100">
 							<div className="d-flex">
@@ -377,17 +408,37 @@ const BaseLifecycle = () => {
 						</div>
 					</BasePage.SubHeader>
 				)}
-				<BasePage.Body fluid>{renderBody()}</BasePage.Body>
+				<BasePage.Body fluid>
+					{processing ? (
+						<ProcessingLifecycleEmptyState />
+					) : (
+						<>
+							<LifecycleOverview />
+
+							<LifecycleStagesSection
+								description={lifecycle.description}
+								name={lifecycle.name}
+							/>
+
+							<LifecycleAccounts />
+						</>
+					)}
+				</BasePage.Body>
 			</LifecycleContextProvider>
 
 			<LifecycleSwitchPanel
 				defaultChangeCount={defaultChange.count}
 				onDefaultChange={changeDefault}
+				onDefaultDelete={refreshDefault}
 				onViewChange={setPanelView}
 				openLifecycle={openLifecycle}
 				triggerRef={switchButtonRef}
 				view={panelView}
 			/>
+
+			{deleteLifecycleModal}
+
+			{manageNotificationsModal}
 		</BasePage>
 	);
 };

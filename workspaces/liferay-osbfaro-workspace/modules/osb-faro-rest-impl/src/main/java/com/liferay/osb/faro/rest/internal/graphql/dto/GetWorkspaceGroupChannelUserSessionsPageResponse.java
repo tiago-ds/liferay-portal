@@ -32,12 +32,12 @@ public class GetWorkspaceGroupChannelUserSessionsPageResponse {
 			return _browserName;
 		}
 
-		@JsonFormat(pattern = "EEE MMM dd HH:mm:ss zzz yyyy")
+		@JsonFormat(locale = "en", pattern = "EEE MMM dd HH:mm:ss zzz yyyy")
 		public Date getCompleteDate() {
 			return _completeDate;
 		}
 
-		@JsonFormat(pattern = "EEE MMM dd HH:mm:ss zzz yyyy")
+		@JsonFormat(locale = "en", pattern = "EEE MMM dd HH:mm:ss zzz yyyy")
 		public Date getCreateDate() {
 			return _createDate;
 		}
@@ -50,6 +50,10 @@ public class GetWorkspaceGroupChannelUserSessionsPageResponse {
 			getEvents() {
 
 			return _events;
+		}
+
+		public String getIndividualId() {
+			return _individualId;
 		}
 
 		public Boolean isBecameKnown() {
@@ -82,12 +86,17 @@ public class GetWorkspaceGroupChannelUserSessionsPageResponse {
 			_events = events;
 		}
 
+		public void setIndividualId(String individualId) {
+			_individualId = individualId;
+		}
+
 		private Boolean _becameKnown;
 		private String _browserName;
 		private Date _completeDate;
 		private Date _createDate;
 		private String _deviceType;
 		private List<GetWorkspaceGroupChannelEventsPageResponse.Event> _events;
+		private String _individualId;
 
 	}
 

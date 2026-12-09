@@ -36,8 +36,6 @@ import com.liferay.portal.kernel.dao.orm.EntityCacheUtil;
 import com.liferay.portal.kernel.dao.orm.QueryUtil;
 import com.liferay.portal.kernel.dao.orm.Session;
 import com.liferay.portal.kernel.dao.orm.WildcardMode;
-import com.liferay.portal.kernel.encryptor.EncryptorException;
-import com.liferay.portal.kernel.encryptor.EncryptorUtil;
 import com.liferay.portal.kernel.exception.CompanyMaxUsersException;
 import com.liferay.portal.kernel.exception.ContactBirthdayException;
 import com.liferay.portal.kernel.exception.ContactNameException;
@@ -47,7 +45,6 @@ import com.liferay.portal.kernel.exception.NoSuchOrganizationException;
 import com.liferay.portal.kernel.exception.NoSuchTicketException;
 import com.liferay.portal.kernel.exception.PasswordExpiredException;
 import com.liferay.portal.kernel.exception.PortalException;
-import com.liferay.portal.kernel.exception.PwdEncryptorException;
 import com.liferay.portal.kernel.exception.RequiredRoleException;
 import com.liferay.portal.kernel.exception.RequiredUserException;
 import com.liferay.portal.kernel.exception.SendPasswordException;
@@ -115,6 +112,7 @@ import com.liferay.portal.kernel.security.auth.FullNameValidator;
 import com.liferay.portal.kernel.security.auth.PasswordModificationThreadLocal;
 import com.liferay.portal.kernel.security.auth.ScreenNameGenerator;
 import com.liferay.portal.kernel.security.auth.ScreenNameValidator;
+import com.liferay.portal.kernel.security.fips.FIPSModeValidator;
 import com.liferay.portal.kernel.security.ldap.LDAPSettingsUtil;
 import com.liferay.portal.kernel.security.permission.PermissionChecker;
 import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
@@ -1121,12 +1119,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 			return false;
 		}
 
-		try {
-			reindex(users);
-		}
-		catch (PortalException portalException) {
-			throw new SystemException(portalException);
-		}
+		reindex(users);
 
 		_reindexUserGroups(new long[] {userGroupId});
 
@@ -1581,7 +1574,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	 * @see    AuthPipeline
 	 */
 	@Override
-	@Transactional(propagation = Propagation.SUPPORTS)
+	@Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
 	public int authenticateByEmailAddress(
 			long companyId, String emailAddress, String password,
 			Map<String, String[]> headerMap, Map<String, String[]> parameterMap,
@@ -1613,7 +1606,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	 * @see    AuthPipeline
 	 */
 	@Override
-	@Transactional(propagation = Propagation.SUPPORTS)
+	@Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
 	public int authenticateByScreenName(
 			long companyId, String screenName, String password,
 			Map<String, String[]> headerMap, Map<String, String[]> parameterMap,
@@ -1645,7 +1638,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	 * @see    AuthPipeline
 	 */
 	@Override
-	@Transactional(propagation = Propagation.SUPPORTS)
+	@Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
 	public int authenticateByUserId(
 			long companyId, long userId, String password,
 			Map<String, String[]> headerMap, Map<String, String[]> parameterMap,
@@ -1655,109 +1648,6 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 		return authenticate(
 			companyId, String.valueOf(userId), password,
 			CompanyConstants.AUTH_TYPE_ID, headerMap, parameterMap, resultsMap);
-	}
-
-	/**
-	 * Attempts to authenticate the user using HTTP basic access authentication,
-	 * without using the AuthPipeline. Primarily used for authenticating users
-	 * of <code>tunnel-web</code>.
-	 *
-	 * <p>
-	 * Authentication type specifies what <code>login</code> contains.The valid
-	 * values are:
-	 * </p>
-	 *
-	 * <ul>
-	 * <li>
-	 * <code>CompanyConstants.AUTH_TYPE_EA</code> - <code>login</code> is the
-	 * user's email address
-	 * </li>
-	 * <li>
-	 * <code>CompanyConstants.AUTH_TYPE_SN</code> - <code>login</code> is the
-	 * user's screen name
-	 * </li>
-	 * <li>
-	 * <code>CompanyConstants.AUTH_TYPE_ID</code> - <code>login</code> is the
-	 * user's primary key
-	 * </li>
-	 * </ul>
-	 *
-	 * @param  companyId the primary key of the user's company
-	 * @param  authType the type of authentication to perform
-	 * @param  login either the user's email address, screen name, or primary
-	 *         key depending on the value of <code>authType</code>
-	 * @param  password the user's password
-	 * @return the user's primary key if authentication is successful;
-	 *         <code>0</code> otherwise
-	 */
-	@Override
-	@Transactional(propagation = Propagation.SUPPORTS)
-	public long authenticateForBasic(
-			long companyId, String authType, String login, String password)
-		throws PortalException {
-
-		if (PropsValues.AUTH_LOGIN_DISABLED) {
-			return 0;
-		}
-
-		User user = null;
-
-		if (authType.equals(CompanyConstants.AUTH_TYPE_EA)) {
-			user = fetchUserByEmailAddress(companyId, login);
-		}
-		else if (authType.equals(CompanyConstants.AUTH_TYPE_SN)) {
-			user = fetchUserByScreenName(companyId, login);
-		}
-		else if (authType.equals(CompanyConstants.AUTH_TYPE_ID)) {
-			user = userPersistence.fetchByPrimaryKey(GetterUtil.getLong(login));
-		}
-
-		if ((user == null) || !isUserAllowedToAuthenticate(user)) {
-			return 0;
-		}
-
-		user = (User)user.clone();
-
-		try {
-			user = _checkPasswordPolicy(user);
-		}
-		finally {
-			user = _updateUser(user);
-		}
-
-		if (!PropsValues.BASIC_AUTH_PASSWORD_REQUIRED) {
-			return user.getUserId();
-		}
-
-		String userPassword = user.getPassword();
-
-		if (!user.isPasswordEncrypted()) {
-			userPassword = PasswordEncryptorUtil.encrypt(userPassword);
-		}
-
-		String encPassword = PasswordEncryptorUtil.encrypt(
-			password, userPassword);
-
-		boolean encPasswordMatches = MessageDigest.isEqual(
-			encPassword.getBytes(StandardCharsets.UTF_8),
-			userPassword.getBytes(StandardCharsets.UTF_8));
-
-		boolean passwordMatches = MessageDigest.isEqual(
-			password.getBytes(StandardCharsets.UTF_8),
-			userPassword.getBytes(StandardCharsets.UTF_8));
-
-		if (encPasswordMatches || passwordMatches) {
-			_updateUser(resetFailedLoginAttempts(user));
-
-			return user.getUserId();
-		}
-
-		handleAuthenticationFailure(
-			companyId, authType, login, user,
-			Collections.<String, String[]>emptyMap(),
-			Collections.<String, String[]>emptyMap());
-
-		return 0;
 	}
 
 	/**
@@ -1777,7 +1667,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	 */
 	@Deprecated
 	@Override
-	@Transactional(propagation = Propagation.SUPPORTS)
+	@Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
 	public long authenticateForDigest(
 			long companyId, String userName, String realm, String nonce,
 			String method, String uri, String response)
@@ -1931,23 +1821,6 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 		PasswordPolicy passwordPolicy = user.getPasswordPolicy();
 
 		checkLoginFailure(_unlockOutUser(user, passwordPolicy));
-	}
-
-	/**
-	 * Checks if the user's password is expired based on the password policy,
-	 * and performs maintenance on the user's grace login and password reset
-	 * data.
-	 *
-	 * @param user the user
-	 */
-	@Override
-	public void checkPasswordExpired(User user) throws PortalException {
-		try {
-			doCheckPasswordExpired(user, user.getPasswordPolicy());
-		}
-		finally {
-			_updateUser(user);
-		}
 	}
 
 	/**
@@ -2207,7 +2080,11 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	public void deletePortrait(long userId) throws PortalException {
 		User user = userPersistence.findByPrimaryKey(userId);
 
-		PortalUtil.updateImageId(user, false, null, "portraitId", 0, 0, 0);
+		PortalUtil.updateImageId(
+			user.getCompanyId(), user.getPortraitId(), user::setPortraitId,
+			false, null, 0, 0, 0);
+
+		userPersistence.update(user);
 	}
 
 	/**
@@ -2517,12 +2394,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	public void deleteUserGroupUsers(long userGroupId, List<User> users) {
 		super.deleteUserGroupUsers(userGroupId, users);
 
-		try {
-			reindex(users);
-		}
-		catch (PortalException portalException) {
-			throw new SystemException(portalException);
-		}
+		reindex(users);
 
 		_reindexUserGroups(new long[] {userGroupId});
 	}
@@ -2552,31 +2424,6 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 		_batchProcessor.close();
 
 		super.destroy();
-	}
-
-	/**
-	 * Encrypts the primary key of the user. Used when encrypting the user's
-	 * credentials for storage in an automatic login cookie.
-	 *
-	 * @param  name the primary key of the user
-	 * @return the user's encrypted primary key
-	 */
-	@Override
-	@Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
-	public String encryptUserId(String name) throws PortalException {
-		long userId = GetterUtil.getLong(name);
-
-		User user = userPersistence.findByPrimaryKey(userId);
-
-		Company company = _companyPersistence.findByPrimaryKey(
-			user.getCompanyId());
-
-		try {
-			return EncryptorUtil.encrypt(company.getKeyObj(), name);
-		}
-		catch (EncryptorException encryptorException) {
-			throw new SystemException(encryptorException);
-		}
 	}
 
 	/**
@@ -2656,7 +2503,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 					" and facebook ID ", facebookId));
 		}
 
-		return users.get(users.size() - 1);
+		return users.getLast();
 	}
 
 	/**
@@ -2694,7 +2541,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 			_log.warn("More than one user uses portrait ID " + portraitId);
 		}
 
-		return users.get(users.size() - 1);
+		return users.getLast();
 	}
 
 	/**
@@ -2710,39 +2557,6 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 		screenName = getLogin(screenName);
 
 		return userPersistence.fetchByC_SN(companyId, screenName);
-	}
-
-	/**
-	 * Returns a range of all the users belonging to the company.
-	 *
-	 * <p>
-	 * Useful when paginating results. Returns a maximum of <code>end -
-	 * start</code> instances. <code>start</code> and <code>end</code> are not
-	 * primary keys, they are indexes in the result set. Thus, <code>0</code>
-	 * refers to the first result in the set. Setting both <code>start</code>
-	 * and <code>end</code> to {@link QueryUtil#ALL_POS} will return the full
-	 * result set.
-	 * </p>
-	 *
-	 * @param  companyId the primary key of the company
-	 * @param  start the lower bound of the range of users
-	 * @param  end the upper bound of the range of users (not inclusive)
-	 * @return the range of users belonging to the company
-	 */
-	@Override
-	public List<User> getCompanyUsers(long companyId, int start, int end) {
-		return userPersistence.findByCompanyId(companyId, start, end);
-	}
-
-	/**
-	 * Returns the number of users belonging to the company.
-	 *
-	 * @param  companyId the primary key of the company
-	 * @return the number of users belonging to the company
-	 */
-	@Override
-	public int getCompanyUsersCount(long companyId) {
-		return userPersistence.countByCompanyId(companyId);
 	}
 
 	/**
@@ -3192,27 +3006,6 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	}
 
 	/**
-	 * Returns the number of users with a mutual social relation with both of
-	 * the given users.
-	 *
-	 * @param  userId1 the primary key of the first user
-	 * @param  userId2 the primary key of the second user
-	 * @return the number of users with a mutual social relation with the user
-	 */
-	@Override
-	public int getSocialUsersCount(long userId1, long userId2)
-		throws PortalException {
-
-		User user1 = userPersistence.findByPrimaryKey(userId1);
-
-		return searchCount(
-			user1.getCompanyId(), null, WorkflowConstants.STATUS_APPROVED,
-			LinkedHashMapBuilder.<String, Object>put(
-				"socialMutualRelation", new Long[] {userId1, userId2}
-			).build());
-	}
-
-	/**
 	 * Returns the number of users with a mutual social relation of the type
 	 * with both of the given users.
 	 *
@@ -3376,9 +3169,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	}
 
 	@Override
-	public List<User> getUsersByRoleId(long roleId, int start, int end)
-		throws PortalException {
-
+	public List<User> getUsersByRoleId(long roleId, int start, int end) {
 		return dslQuery(
 			DSLQueryFactoryUtil.select(
 				UserTable.INSTANCE
@@ -4089,93 +3880,6 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 		}
 
 		return counts;
-	}
-
-	@Override
-	public BaseModelSearchResult<User> searchUsers(
-			long companyId, String keywords, int status,
-			LinkedHashMap<String, Object> params, int start, int end, Sort sort)
-		throws PortalException {
-
-		return searchUsers(
-			companyId, keywords, status, params, start, end, new Sort[] {sort});
-	}
-
-	@Override
-	public BaseModelSearchResult<User> searchUsers(
-			long companyId, String keywords, int status,
-			LinkedHashMap<String, Object> params, int start, int end,
-			Sort[] sorts)
-		throws PortalException {
-
-		String firstName = null;
-		String middleName = null;
-		String lastName = null;
-		String fullName = null;
-		String screenName = null;
-		String street = null;
-		String city = null;
-		String zip = null;
-		String region = null;
-		String country = null;
-		boolean andOperator = false;
-
-		if (Validator.isNotNull(keywords)) {
-			firstName = keywords;
-			middleName = keywords;
-			lastName = keywords;
-			fullName = keywords;
-			screenName = keywords;
-			street = keywords;
-			city = keywords;
-			zip = keywords;
-			region = keywords;
-			country = keywords;
-		}
-		else {
-			andOperator = true;
-		}
-
-		if (params != null) {
-			params.put("keywords", keywords);
-		}
-
-		SearchContext searchContext = buildSearchContext(
-			companyId, firstName, middleName, lastName, fullName, screenName,
-			null, street, city, zip, region, country, status, params,
-			andOperator, start, end, sorts);
-
-		return searchUsers(searchContext);
-	}
-
-	@Override
-	public BaseModelSearchResult<User> searchUsers(
-			long companyId, String firstName, String middleName,
-			String lastName, String screenName, String emailAddress, int status,
-			LinkedHashMap<String, Object> params, boolean andSearch, int start,
-			int end, Sort sort)
-		throws PortalException {
-
-		return searchUsers(
-			companyId, firstName, middleName, lastName, screenName,
-			emailAddress, status, params, andSearch, start, end,
-			new Sort[] {sort});
-	}
-
-	@Override
-	public BaseModelSearchResult<User> searchUsers(
-			long companyId, String firstName, String middleName,
-			String lastName, String screenName, String emailAddress, int status,
-			LinkedHashMap<String, Object> params, boolean andSearch, int start,
-			int end, Sort[] sorts)
-		throws PortalException {
-
-		SearchContext searchContext = buildSearchContext(
-			companyId, firstName, middleName, lastName, null, screenName,
-			emailAddress, null, null, null, null, null, status, params,
-			andSearch, start, end, sorts);
-
-		return searchUsers(searchContext);
 	}
 
 	/**
@@ -4984,24 +4688,6 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	}
 
 	/**
-	 * Updates the user's creation date.
-	 *
-	 * @param  userId the primary key of the user
-	 * @param  createDate the new creation date
-	 * @return the user
-	 */
-	@Override
-	public User updateCreateDate(long userId, Date createDate)
-		throws PortalException {
-
-		User user = userPersistence.findByPrimaryKey(userId);
-
-		user.setCreateDate(createDate);
-
-		return userPersistence.update(user);
-	}
-
-	/**
 	 * Updates the user's email address.
 	 *
 	 * @param  userId the primary key of the user
@@ -5124,8 +4810,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	@Indexable(type = IndexableType.REINDEX)
 	@Override
 	public User updateExternalReferenceCode(
-			User user, String externalReferenceCode)
-		throws PortalException {
+		User user, String externalReferenceCode) {
 
 		user.setExternalReferenceCode(externalReferenceCode);
 
@@ -5321,34 +5006,6 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 		return getUserByEmailAddress(companyId, emailAddress);
 	}
 
-	/**
-	 * Updates the user's job title.
-	 *
-	 * @param  userId the primary key of the user
-	 * @param  jobTitle the user's job title
-	 * @return the user
-	 */
-	@Indexable(type = IndexableType.REINDEX)
-	@Override
-	public User updateJobTitle(long userId, String jobTitle)
-		throws PortalException {
-
-		User user = userPersistence.findByPrimaryKey(userId);
-
-		user.setJobTitle(jobTitle);
-
-		user = userPersistence.update(user);
-
-		Contact contact = _contactPersistence.findByPrimaryKey(
-			user.getContactId());
-
-		contact.setJobTitle(jobTitle);
-
-		_contactPersistence.update(contact);
-
-		return user;
-	}
-
 	@CTAware(onProduction = true)
 	@Override
 	public User updateLanguageId(long userId, String languageId)
@@ -5387,9 +5044,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	)
 	@Override
 	@Transactional(enabled = false)
-	public User updateLastLogin(User user, String loginIP)
-		throws PortalException {
-
+	public User updateLastLogin(User user, String loginIP) {
 		user.setLoginIP(loginIP);
 		user.setLastLoginIP(user.getLoginIP());
 		user.setFailedLoginAttempts(0);
@@ -5582,6 +5237,14 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 			boolean passwordReset, boolean silentUpdate)
 		throws PortalException {
 
+		if (!silentUpdate) {
+			validatePassword(userId, password1, password2);
+		}
+		else if (FIPSModeValidator.isNotAllowedPassword(password1)) {
+			throw new UserPasswordException.MustBeLonger(
+				userId, FIPSModeValidator.PASSWORDS_MIN_LENGTH);
+		}
+
 		User user = userPersistence.findByPrimaryKey(userId);
 
 		String newEncPwd = null;
@@ -5601,8 +5264,6 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 		user = userPersistence.findByPrimaryKey(userId);
 
 		if (!silentUpdate) {
-			validatePassword(userId, password1, password2);
-
 			trackPassword(user);
 		}
 
@@ -5686,40 +5347,6 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	}
 
 	/**
-	 * Updates the user's password with manually input information. This method
-	 * should only be used when performing maintenance.
-	 *
-	 * @param  userId the primary key of the user
-	 * @param  password the user's new password
-	 * @param  passwordEncrypted the user's new encrypted password
-	 * @param  passwordReset whether the user should be asked to reset their
-	 *         password the next time they login
-	 * @param  passwordModifiedDate the new password modified date
-	 * @return the user
-	 */
-	@Override
-	public User updatePasswordManually(
-			long userId, String password, boolean passwordEncrypted,
-			boolean passwordReset, Date passwordModifiedDate)
-		throws PortalException {
-
-		// This method should only be used to manually massage data
-
-		User user = userPersistence.findByPrimaryKey(userId);
-
-		user.setPassword(password);
-		user.setPasswordEncrypted(passwordEncrypted);
-		user.setPasswordReset(passwordReset);
-		user.setPasswordModifiedDate(passwordModifiedDate);
-
-		user = userPersistence.update(user);
-
-		_invalidateTicket(user);
-
-		return user;
-	}
-
-	/**
 	 * Updates whether the user should be asked to reset their password the next
 	 * time they login.
 	 *
@@ -5757,8 +5384,8 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 			_userFileUploadsSettingsSnapshot.get();
 
 		PortalUtil.updateImageId(
-			user, true, bytes, "portraitId",
-			userFileUploadsSettings.getImageMaxSize(),
+			user.getCompanyId(), user.getPortraitId(), user::setPortraitId,
+			true, bytes, userFileUploadsSettings.getImageMaxSize(),
 			userFileUploadsSettings.getImageMaxHeight(),
 			userFileUploadsSettings.getImageMaxWidth());
 
@@ -6045,7 +5672,8 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 			_userFileUploadsSettingsSnapshot.get();
 
 		PortalUtil.updateImageId(
-			user, hasPortrait, portraitBytes, "portraitId",
+			user.getCompanyId(), user.getPortraitId(), user::setPortraitId,
+			hasPortrait, portraitBytes,
 			userFileUploadsSettings.getImageMaxSize(),
 			userFileUploadsSettings.getImageMaxHeight(),
 			userFileUploadsSettings.getImageMaxWidth());
@@ -6434,7 +6062,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 			user = userPersistence.fetchByC_SN(companyId, login);
 		}
 		else if (authType.equals(CompanyConstants.AUTH_TYPE_ID)) {
-			user = userPersistence.fetchByPrimaryKey(GetterUtil.getLong(login));
+			user = userPersistence.fetchByC_U(companyId, userId);
 		}
 
 		if (user == null) {
@@ -6468,6 +6096,8 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 
 		// Authenticate against the User_ table
 
+		boolean passwordReset = false;
+
 		if (authResult == Authenticator.SKIP_LIFERAY_CHECK) {
 			authResult = Authenticator.SUCCESS;
 		}
@@ -6478,11 +6108,14 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 				login, password, user.getPassword());
 
 			if (authenticated) {
-				if (!StringUtil.equalsIgnoreCase(
-						PasswordEncryptorUtil.
-							getEncryptedPasswordAlgorithmSettings(
-								user.getPassword()),
-						_PASSWORDS_ENCRYPTION_ALGORITHM)) {
+				if (FIPSModeValidator.isNotAllowedPassword(password)) {
+					passwordReset = true;
+				}
+				else if (!StringUtil.equalsIgnoreCase(
+							PasswordEncryptorUtil.
+								getEncryptedPasswordAlgorithmSettings(
+									user.getPassword()),
+							_PASSWORDS_ENCRYPTION_ALGORITHM)) {
 
 					user.setPassword(
 						PasswordEncryptorUtil.encrypt(
@@ -6527,6 +6160,10 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 					companyId, authType, login, user, headerMap, parameterMap);
 
 				throw portalException;
+			}
+
+			if (passwordReset) {
+				user.setPasswordReset(true);
 			}
 		}
 
@@ -6895,9 +6532,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 		return false;
 	}
 
-	protected boolean isUserAllowedToAuthenticate(User user)
-		throws PortalException {
-
+	protected boolean isUserAllowedToAuthenticate(User user) {
 		if (user.isGuestUser()) {
 			if (_log.isInfoEnabled()) {
 				_log.info("Authentication is disabled for the default user");
@@ -7059,7 +6694,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 		}
 	}
 
-	protected void reindex(List<User> users) throws SearchException {
+	protected void reindex(List<User> users) {
 		Indexer<User> indexer = IndexerRegistryUtil.nullSafeGetIndexer(
 			User.class);
 
@@ -7235,9 +6870,8 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	}
 
 	protected void setEmailAddress(
-			User user, String password, String firstName, String middleName,
-			String lastName, String emailAddress)
-		throws PortalException {
+		User user, String password, String firstName, String middleName,
+		String lastName, String emailAddress) {
 
 		if (StringUtil.equalsIgnoreCase(emailAddress, user.getEmailAddress())) {
 			return;
@@ -7856,8 +7490,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 	}
 
 	private boolean _isPasswordUnchanged(
-			User user, String newPlaintextPwd, String newEncPwd)
-		throws PwdEncryptorException {
+		User user, String newPlaintextPwd, String newEncPwd) {
 
 		if (!user.isPasswordEncrypted()) {
 			return newPlaintextPwd.equals(user.getPassword());
@@ -8049,7 +7682,7 @@ public class UserLocalServiceImpl extends UserLocalServiceBaseImpl {
 		}
 	}
 
-	private void _updateLastLogin(List<User> users) throws SQLException {
+	private void _updateLastLogin(List<User> users) {
 		if (PropsValues.DATABASE_PARTITION_ENABLED) {
 			Map<Long, List<User>> companyUsersMap = new HashMap<>();
 

@@ -17,25 +17,23 @@ import com.liferay.asset.kernel.service.AssetVocabularyGroupRelLocalService;
 import com.liferay.asset.kernel.service.persistence.AssetEntryQuery;
 import com.liferay.asset.test.util.AssetTestUtil;
 import com.liferay.blogs.model.BlogsEntry;
-import com.liferay.blogs.service.BlogsEntryLocalService;
+import com.liferay.blogs.test.util.BlogsTestUtil;
 import com.liferay.depot.constants.DepotConstants;
 import com.liferay.depot.model.DepotEntry;
 import com.liferay.depot.service.DepotEntryLocalService;
-import com.liferay.journal.model.JournalArticle;
-import com.liferay.journal.test.util.JournalTestUtil;
 import com.liferay.object.model.ObjectDefinition;
 import com.liferay.object.test.util.ObjectDefinitionTestUtil;
-import com.liferay.petra.string.StringPool;
+import com.liferay.portal.kernel.cache.thread.local.Lifecycle;
+import com.liferay.portal.kernel.cache.thread.local.ThreadLocalCache;
+import com.liferay.portal.kernel.cache.thread.local.ThreadLocalCacheManager;
 import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.GroupConstants;
 import com.liferay.portal.kernel.model.User;
-import com.liferay.portal.kernel.search.Document;
-import com.liferay.portal.kernel.search.Field;
-import com.liferay.portal.kernel.search.Hits;
-import com.liferay.portal.kernel.search.Sort;
 import com.liferay.portal.kernel.service.CompanyLocalService;
 import com.liferay.portal.kernel.service.GroupLocalService;
+import com.liferay.portal.kernel.service.ServiceContext;
+import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
@@ -44,17 +42,16 @@ import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.CalendarFactoryUtil;
-import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.view.count.ViewCountManager;
-import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
+import com.liferay.portlet.asset.service.impl.AssetEntryServiceImpl;
 import com.liferay.ratings.test.util.RatingsTestUtil;
 
 import java.util.ArrayList;
@@ -109,6 +106,58 @@ public class AssetEntryServiceTest {
 	}
 
 	@Test
+	@TestInfo("LPD-110129")
+	public void testGetEntriesFiltersByViewPermission() throws Exception {
+		_privateGroup = GroupTestUtil.addGroupWithType(
+			GroupConstants.TYPE_SITE_PRIVATE);
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext(
+				_privateGroup.getGroupId());
+
+		serviceContext.setAddGuestPermissions(false);
+
+		BlogsTestUtil.addEntry(
+			TestPropsValues.getUserId(), RandomTestUtil.randomString(),
+			RandomTestUtil.randomString(), serviceContext);
+
+		AssetEntryQuery assetEntryQuery = new AssetEntryQuery();
+
+		assetEntryQuery.setGroupIds(new long[] {_privateGroup.getGroupId()});
+
+		ThreadLocalCache<Object[]> threadLocalCache =
+			ThreadLocalCacheManager.getThreadLocalCache(
+				Lifecycle.REQUEST, AssetEntryServiceImpl.class.getName());
+
+		threadLocalCache.removeAll();
+
+		List<AssetEntry> adminAssetEntries = _assetEntryService.getEntries(
+			assetEntryQuery);
+
+		Assert.assertEquals(
+			adminAssetEntries.toString(), 1, adminAssetEntries.size());
+
+		UserTestUtil.setUser(UserTestUtil.addUser());
+
+		try {
+			threadLocalCache.removeAll();
+
+			List<AssetEntry> assetEntries = _assetEntryService.getEntries(
+				assetEntryQuery);
+
+			Assert.assertTrue(assetEntries.isEmpty());
+
+			int assetEntriesCount = _assetEntryService.getEntriesCount(
+				assetEntryQuery);
+
+			Assert.assertEquals(0, assetEntriesCount);
+		}
+		finally {
+			UserTestUtil.setUser(TestPropsValues.getUser());
+		}
+	}
+
+	@Test
 	public void testGetEntriesNoFilters() throws Exception {
 		AssetEntryQuery assetEntryQuery = new AssetEntryQuery();
 
@@ -124,14 +173,14 @@ public class AssetEntryServiceTest {
 		List<AssetEntry> assetEntries = _assetEntryLocalService.getEntries(
 			assetEntryQuery);
 
-		Assert.assertEquals(
-			assetEntries.toString(), initialAssetEntries.size() + 1,
-			assetEntries.size());
-
 		AssetEntry assetEntry = assetEntries.get(0);
 
 		Assert.assertTrue(
 			assetEntries.toString(), assetEntries.contains(assetEntry));
+
+		Assert.assertEquals(
+			assetEntries.toString(), initialAssetEntries.size() + 1,
+			assetEntries.size());
 	}
 
 	@Test
@@ -247,37 +296,10 @@ public class AssetEntryServiceTest {
 	}
 
 	@Test
-	public void testSearch() throws Exception {
-		JournalArticle journalArticle1 = JournalTestUtil.addArticle(
-			_group.getGroupId(), 0);
-		JournalArticle journalArticle2 = JournalTestUtil.addArticle(
-			_group.getGroupId(), 0);
-
-		Hits hits = _assetEntryLocalService.search(
-			_group.getCompanyId(), new long[] {_group.getGroupId()},
-			TestPropsValues.getUserId(),
-			new long[] {_portal.getClassNameId(JournalArticle.class.getName())},
-			-1L, StringPool.BLANK, false,
-			new int[] {WorkflowConstants.STATUS_APPROVED}, 0, 50,
-			new Sort[] {new Sort(Field.MODIFIED_DATE, Sort.LONG_TYPE, true)});
-
-		Assert.assertTrue(hits.toString(), hits.getLength() >= 2);
-
-		Document[] documents = hits.getDocs();
-
-		Assert.assertEquals(
-			journalArticle2.getResourcePrimKey(),
-			GetterUtil.getLong(documents[0].get(Field.ENTRY_CLASS_PK)));
-		Assert.assertEquals(
-			journalArticle1.getResourcePrimKey(),
-			GetterUtil.getLong(documents[1].get(Field.ENTRY_CLASS_PK)));
-	}
-
-	@Test
 	public void testUpdateEntry() throws Exception {
 		User user = UserTestUtil.addUser(_group.getGroupId());
 
-		BlogsEntry blogsEntry = _blogsEntryLocalService.addEntry(
+		BlogsEntry blogsEntry = BlogsTestUtil.addEntry(
 			user.getUserId(), RandomTestUtil.randomString(),
 			RandomTestUtil.randomString(),
 			ServiceContextTestUtil.getServiceContext(
@@ -440,10 +462,6 @@ public class AssetEntryServiceTest {
 		List<AssetEntry> expectedAssetEntries,
 		List<AssetEntry> actualAssetEntries) {
 
-		Assert.assertEquals(
-			actualAssetEntries.toString(), expectedAssetEntries.size(),
-			actualAssetEntries.size());
-
 		for (int i = 0; i < expectedAssetEntries.size(); i++) {
 			AssetEntry expectedAssetEntry = expectedAssetEntries.get(i);
 			AssetEntry actualAssetEntry = actualAssetEntries.get(i);
@@ -451,6 +469,10 @@ public class AssetEntryServiceTest {
 			Assert.assertEquals(
 				expectedAssetEntry.getEntryId(), actualAssetEntry.getEntryId());
 		}
+
+		Assert.assertEquals(
+			actualAssetEntries.toString(), expectedAssetEntries.size(),
+			actualAssetEntries.size());
 	}
 
 	@Inject
@@ -465,9 +487,6 @@ public class AssetEntryServiceTest {
 	@Inject
 	private AssetVocabularyGroupRelLocalService
 		_assetVocabularyGroupRelLocalService;
-
-	@Inject
-	private BlogsEntryLocalService _blogsEntryLocalService;
 
 	@Inject
 	private CompanyLocalService _companyLocalService;
@@ -489,6 +508,9 @@ public class AssetEntryServiceTest {
 
 	@Inject
 	private Portal _portal;
+
+	@DeleteAfterTestRun
+	private Group _privateGroup;
 
 	@Inject
 	private ViewCountManager _viewCountManager;

@@ -6,13 +6,17 @@
 import {
 	ACTIONS,
 	AuthorRenderer,
+	OBJECT_ENTRY_FOLDER_CLASS_NAME,
 	SpaceRendererWithCache,
 	StatusLabel,
 	addOnClickToCreationMenuItems,
+	additionalAPIURLParametersTransformer,
 	deleteAssetEntriesBulkAction,
 	deleteItemAction,
+	executeBulkDeleteAction,
 	getFormattedLabel,
 	getScopeExternalReferenceCode,
+	openAssetUsageListModal,
 	styleDeleteAction,
 	transformFDSBulkActions,
 } from '@liferay/site-cms-site-initializer';
@@ -22,19 +26,37 @@ import React from 'react';
 import ProductTitleRenderer from './cell_renderers/ProductTitleRenderer';
 
 export default function propsTransformer({
+	additionalProps = {},
 	bulkActions = [],
 	creationMenu,
 	itemsActions,
 	...props
 }: {
+	additionalProps?: {
+		additionalAPIURLParameters?: string;
+		brokenLinksCheckerEnabled?: boolean;
+	};
 	apiURL?: string;
 	bulkActions?: any[];
 	creationMenu: any;
 	id?: string;
 	itemsActions?: any[];
 }) {
+	const {additionalAPIURLParameters, ...remainingAdditionalProps} =
+		additionalProps;
+
+	const apiURL =
+		additionalAPIURLParameters && props.apiURL
+			? `${props.apiURL}${
+					props.apiURL.includes('?') ? '&' : '?'
+				}${additionalAPIURLParameters}`
+			: props.apiURL;
+
 	return {
 		...props,
+		additionalAPIURLParameters,
+		additionalAPIURLParametersTransformer,
+		additionalProps: remainingAdditionalProps,
 		bulkActions: transformFDSBulkActions(bulkActions),
 		creationMenu: creationMenu && {
 			...creationMenu,
@@ -68,21 +90,41 @@ export default function propsTransformer({
 					type: 'internal',
 				},
 				{
-					component: ({itemData, value}: any) => (
-						<StatusLabel
-							expirationDate={
-								itemData?.embedded?.expirationDate ?? undefined
-							}
-							label={value?.label}
-						/>
-					),
+					component: ({itemData, value}: any) => {
+						if (
+							itemData?.entryClassName ===
+							OBJECT_ENTRY_FOLDER_CLASS_NAME
+						) {
+							return '--';
+						}
+
+						return (
+							<StatusLabel
+								expirationDate={
+									itemData?.embedded?.expirationDate ??
+									undefined
+								}
+								label={value?.label}
+							/>
+						);
+					},
 					name: 'statusTableCellRenderer',
 					type: 'internal',
 				},
 			],
 		},
 		hideManagementBarInEmptyState: true,
-		itemsActions: itemsActions?.map(styleDeleteAction),
+		itemsActions: itemsActions?.map((action) => {
+			if (action?.data?.id === 'edit') {
+				return {
+					...action,
+					isVisible: (item: any) =>
+						item?.entryClassName !== OBJECT_ENTRY_FOLDER_CLASS_NAME,
+				};
+			}
+
+			return styleDeleteAction(action);
+		}),
 		async onActionDropdownItemClick({
 			action,
 			event,
@@ -100,18 +142,33 @@ export default function propsTransformer({
 
 			event?.preventDefault();
 
-			await deleteItemAction(
-				sub(
-					Liferay.Language.get('delete-asset-confirmation-body'),
-					getFormattedLabel(
-						itemData.title ||
-							itemData.embedded?.title ||
-							Liferay.Language.get('untitled-asset')
-					)
-				),
-				itemData,
-				loadData
+			const confirmationMessage = sub(
+				itemData.entryClassName === OBJECT_ENTRY_FOLDER_CLASS_NAME
+					? Liferay.Language.get('delete-folder-confirmation-body')
+					: Liferay.Language.get('delete-asset-confirmation-body'),
+				getFormattedLabel(
+					itemData.title ||
+						itemData.embedded?.title ||
+						Liferay.Language.get('untitled-asset')
+				)
 			);
+
+			if (additionalProps.brokenLinksCheckerEnabled) {
+				openAssetUsageListModal({
+					itemsData: [itemData],
+					onDelete: async () => {
+						await deleteItemAction(
+							confirmationMessage,
+							itemData,
+							loadData
+						);
+					},
+					selectAll: false,
+				});
+			}
+			else {
+				await deleteItemAction(confirmationMessage, itemData, loadData);
+			}
 		},
 		onBulkActionItemClick: ({
 			action,
@@ -120,9 +177,34 @@ export default function propsTransformer({
 			action: any;
 			selectedData: any;
 		}) => {
-			if (action?.data?.id === 'delete') {
+			if (action?.data?.id !== 'delete') {
+				return;
+			}
+
+			if (additionalProps.brokenLinksCheckerEnabled) {
+				openAssetUsageListModal({
+					apiURL,
+					itemsData: selectedData.items,
+					onDelete: () => {
+						executeBulkDeleteAction(
+							apiURL || '',
+							props.id || '',
+							selectedData
+						);
+					},
+					onSkip: () => {
+						deleteAssetEntriesBulkAction({
+							apiURL,
+							dataSetId: props.id,
+							selectedData,
+						});
+					},
+					selectAll: selectedData.selectAll,
+				});
+			}
+			else {
 				deleteAssetEntriesBulkAction({
-					apiURL: props.apiURL,
+					apiURL,
 					dataSetId: props.id,
 					selectedData,
 				});

@@ -2056,3 +2056,64 @@ Read `descriptionRawText` when the text content is needed, and treat `descriptio
 Long Text stores plain text, so project and task descriptions could not carry headings, lists, tables or images. Rich Text is the Objects business type for HTML content and the one the CMS content fields already use, so the descriptions reuse the same editor and the same API contract instead of introducing a parallel field. The fields keep their names and external reference codes so that existing integrations keep addressing the same properties, which is why the change in the values' contract is documented here instead of going through a deprecation.
 
 ---------------------------------------
+
+## Renamed Columns Without Their Type
+- **Date:** 2026-Oct-22
+- **JIRA Ticket:** [LPD-4267](https://liferay.atlassian.net/browse/LPD-4267)
+
+### What changed?
+
+The column rename operation takes the new column name only. The third argument of `UpgradeProcessFactory.alterColumnName`, `BaseDBProcess.alterColumnName` and `DB.alterColumnName` was the new column definition, for example `"iFrameURL VARCHAR(1024) null"`, and is now the new column name, for example `"iFrameURL"`. The same applies to the second argument of `LiveUpgradeProcessFactory.alterColumnName`. A new column name that still contains a type is renamed to its first word, and a warning is logged. On MySQL and MariaDB the rename now runs `rename column` instead of `change column`. The `alter_column_name <table> <old column> <new column>` statement that `runSQL` accepts also takes the new column name only and rejects a trailing type.
+
+### Who is affected?
+
+This affects developers whose upgrade processes rename a column with one of these methods. The code still compiles because the argument is still a `String`, and an upgrade step that passes a type logs a warning when it runs.
+
+### How should I update my code?
+
+Pass the new column name only:
+
+```java
+UpgradeProcessFactory.alterColumnName("RemoteAppEntry", "url", "iFrameURL")
+```
+
+The column keeps its existing type, nullability and default value.
+
+### Why was this change made?
+
+The type was only needed for MySQL 5.7, which cannot rename a column without restating its definition. A type that did not match the column in the database failed the upgrade with `Type change is not allowed when altering column name`. Support for MySQL 5.7 and MariaDB 10.2 and 10.4 ends in 2026.Q4, so the type is no longer needed.
+
+---------------------------------------
+
+## Changed the Article XML of Select, Radio and Multiple Checkbox Fields
+- **Date:** 2026-Dec-01
+- **JIRA Ticket:** [LPD-68415](https://liferay.atlassian.net/browse/LPD-68415)
+
+### What changed?
+
+The XML that `JournalArticle.getContent()` and `JournalArticle.getDocument()` return for web content articles changed for option fields. The XML is generated from the field values on every call, so the change applies to existing articles as well.
+
+A single selection select field no longer holds the selected value as the text of `dynamic-content`. The value is in an `option` child element, followed by an `option-reference` child element:
+
+```xml
+<dynamic-content language-id="en_US">
+	<option><![CDATA[value]]></option>
+	<option-reference><![CDATA[reference]]></option-reference>
+</dynamic-content>
+```
+
+This is the shape that select fields allowing multiple selections already used. Radio and multiple checkbox fields keep their value as the text of `dynamic-content` and add one `option-reference` child element per selected option. A multiple checkbox field with only one option still holds `true` or an empty value, with no `option-reference`.
+
+### Who is affected?
+
+This affects code and templates that parse the article XML: reading the text of `dynamic-content` of a single selection select field returns an empty string from `getDocument()` and only whitespace once the XML from `getContent()` is parsed, and `getStringValue()` returns the value and the option reference together. For radio and multiple checkbox fields, once the XML from `getContent()` is parsed, `getText()` also returns the indentation around the child elements, and `getStringValue()` includes the option references.
+
+### How should I update my code?
+
+Read the field values through `JournalArticle.getDDMFormValues()` or the Headless Delivery structured content API instead of parsing the article XML, which is a generated format and may change. Code that has to keep parsing the XML can read the `option` child elements when `dynamic-content` has them and the trimmed text of `dynamic-content` otherwise, which works before and after this change. In templates, `getData()` on the field returns the option's field reference.
+
+### Why was this change made?
+
+Templates that parse the article XML need to map each option to its field reference.
+
+---------------------------------------

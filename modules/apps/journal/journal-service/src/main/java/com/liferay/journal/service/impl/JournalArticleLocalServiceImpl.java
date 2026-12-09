@@ -8,7 +8,6 @@ package com.liferay.journal.service.impl;
 import com.liferay.asset.display.page.model.AssetDisplayPageEntry;
 import com.liferay.asset.display.page.model.AssetDisplayPageEntryTable;
 import com.liferay.asset.display.page.portlet.AssetDisplayPageEntryFormProcessor;
-import com.liferay.asset.display.page.portlet.AssetDisplayPageFriendlyURLProvider;
 import com.liferay.asset.display.page.service.AssetDisplayPageEntryLocalService;
 import com.liferay.asset.kernel.AssetRendererFactoryRegistryUtil;
 import com.liferay.asset.kernel.model.AssetEntry;
@@ -21,7 +20,7 @@ import com.liferay.asset.kernel.service.AssetTagLocalService;
 import com.liferay.asset.link.constants.AssetLinkConstants;
 import com.liferay.asset.link.model.AssetLink;
 import com.liferay.asset.link.service.AssetLinkLocalService;
-import com.liferay.diff.DiffHtml;
+import com.liferay.diff.util.DiffHtmlUtil;
 import com.liferay.document.library.helper.DLFileEntryJSONHelper;
 import com.liferay.document.library.helper.DLURLHelper;
 import com.liferay.document.library.kernel.model.DLFolderConstants;
@@ -91,10 +90,9 @@ import com.liferay.journal.service.base.JournalArticleLocalServiceBaseImpl;
 import com.liferay.journal.service.persistence.JournalArticleLocalizationPersistence;
 import com.liferay.journal.service.persistence.JournalArticleResourcePersistence;
 import com.liferay.journal.service.persistence.JournalFolderPersistence;
+import com.liferay.journal.util.JournalContent;
 import com.liferay.journal.util.JournalConverter;
-import com.liferay.journal.util.JournalDefaultTemplateProvider;
 import com.liferay.journal.util.JournalHelper;
-import com.liferay.journal.util.comparator.ArticleIDComparator;
 import com.liferay.journal.util.comparator.ArticleVersionComparator;
 import com.liferay.layout.display.page.LayoutDisplayPageProviderRegistry;
 import com.liferay.layout.page.template.model.LayoutPageTemplateEntry;
@@ -135,6 +133,7 @@ import com.liferay.portal.kernel.model.SystemEventConstants;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.model.WorkflowDefinitionLink;
 import com.liferay.portal.kernel.module.configuration.ConfigurationException;
+import com.liferay.portal.kernel.module.service.Snapshot;
 import com.liferay.portal.kernel.notifications.UserNotificationDefinition;
 import com.liferay.portal.kernel.portlet.PortletProvider;
 import com.liferay.portal.kernel.portlet.PortletProviderUtil;
@@ -169,6 +168,11 @@ import com.liferay.portal.kernel.settings.GroupServiceSettingsLocator;
 import com.liferay.portal.kernel.social.SocialActivityManagerUtil;
 import com.liferay.portal.kernel.systemevent.SystemEvent;
 import com.liferay.portal.kernel.systemevent.SystemEventHierarchyEntryThreadLocal;
+import com.liferay.portal.kernel.template.TemplateConstants;
+import com.liferay.portal.kernel.template.TemplateHandler;
+import com.liferay.portal.kernel.template.TemplateHandlerRegistryUtil;
+import com.liferay.portal.kernel.template.TemplateVariableDefinition;
+import com.liferay.portal.kernel.template.TemplateVariableGroup;
 import com.liferay.portal.kernel.templateparser.TransformerListener;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.transaction.TransactionCallbackUtil;
@@ -182,6 +186,7 @@ import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.GroupSubscriptionCheckSubscriptionSender;
 import com.liferay.portal.kernel.util.GroupThreadLocal;
 import com.liferay.portal.kernel.util.HashMapBuilder;
+import com.liferay.portal.kernel.util.HtmlUtil;
 import com.liferay.portal.kernel.util.HttpComponentsUtil;
 import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.LocaleUtil;
@@ -222,6 +227,7 @@ import java.io.Serializable;
 
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -455,8 +461,8 @@ public class JournalArticleLocalServiceImpl
 			try {
 				validateReferences(
 					groupId, folderId, ddmStructure.getStructureId(),
-					ddmTemplateKey, layoutUuid, smallImage, smallImageURL,
-					smallImageBytes, smallImageId, smallImageSource, content);
+					ddmTemplateKey, smallImage, smallImageURL, smallImageBytes,
+					smallImageId, smallImageSource, content);
 			}
 			catch (ExportImportContentValidationException
 						exportImportContentValidationException) {
@@ -1962,35 +1968,6 @@ public class JournalArticleLocalServiceImpl
 		return articles.get(0);
 	}
 
-	/**
-	 * Returns the latest indexable web content article matching the resource
-	 * primary key.
-	 *
-	 * @param  resourcePrimKey the primary key of the resource instance
-	 * @return the latest indexable web content article matching the resource
-	 *         primary key, or <code>null</code> if no matching web content
-	 *         article could be found
-	 */
-	@Override
-	public JournalArticle fetchLatestIndexableArticle(long resourcePrimKey) {
-		OrderByComparator<JournalArticle> orderByComparator =
-			ArticleVersionComparator.getInstance(false);
-
-		List<JournalArticle> articles = journalArticlePersistence.findByR_I_S(
-			resourcePrimKey, true,
-			new int[] {
-				WorkflowConstants.STATUS_APPROVED,
-				WorkflowConstants.STATUS_IN_TRASH
-			},
-			0, 1, orderByComparator);
-
-		if (articles.isEmpty()) {
-			return null;
-		}
-
-		return articles.get(0);
-	}
-
 	@Override
 	public PersistedModel fetchPersistedModel(Serializable primaryKeyObj) {
 		PersistedModel persistedModel =
@@ -2839,18 +2816,6 @@ public class JournalArticleLocalServiceImpl
 			));
 	}
 
-	/**
-	 * Returns all the web content articles matching the small image ID.
-	 *
-	 * @param  smallImageId the primary key of the web content article's small
-	 *         image
-	 * @return the web content articles matching the small image ID
-	 */
-	@Override
-	public List<JournalArticle> getArticlesBySmallImageId(long smallImageId) {
-		return journalArticlePersistence.findBySmallImageId(smallImageId);
-	}
-
 	@Override
 	public List<JournalArticle> getArticlesByStructureId(
 		long groupId, long ddmStructureId, int status, int start, int end,
@@ -2873,48 +2838,6 @@ public class JournalArticleLocalServiceImpl
 		return getArticlesByStructureId(
 			groupId, ddmStructureId, WorkflowConstants.STATUS_ANY, start, end,
 			orderByComparator);
-	}
-
-	@Override
-	public List<JournalArticle> getArticlesByStructureId(
-		long groupId, long ddmStructureId, Locale locale, int status, int start,
-		int end, OrderByComparator<JournalArticle> orderByComparator) {
-
-		QueryDefinition<JournalArticle> queryDefinition = new QueryDefinition<>(
-			status, start, end, orderByComparator);
-
-		return journalArticleFinder.findByG_F_C_S_L(
-			groupId, Collections.emptyList(),
-			JournalArticleConstants.CLASS_NAME_ID_DEFAULT, ddmStructureId,
-			locale, queryDefinition);
-	}
-
-	@Override
-	public List<JournalArticle> getArticlesByStructureId(
-		long groupId, long classNameId, long ddmStructureId, int status,
-		int start, int end,
-		OrderByComparator<JournalArticle> orderByComparator) {
-
-		QueryDefinition<JournalArticle> queryDefinition = new QueryDefinition<>(
-			status, start, end, orderByComparator);
-
-		return journalArticleFinder.findByG_F_C_S_L(
-			groupId, Collections.emptyList(), classNameId, ddmStructureId,
-			LocaleUtil.getMostRelevantLocale(), queryDefinition);
-	}
-
-	@Override
-	public List<JournalArticle> getArticlesByStructureId(
-		long groupId, long classNameId, long ddmStructureId, Locale locale,
-		int status, int start, int end,
-		OrderByComparator<JournalArticle> orderByComparator) {
-
-		QueryDefinition<JournalArticle> queryDefinition = new QueryDefinition<>(
-			status, start, end, orderByComparator);
-
-		return journalArticleFinder.findByG_F_C_S_L(
-			groupId, Collections.emptyList(), classNameId, ddmStructureId,
-			locale, queryDefinition);
 	}
 
 	@Override
@@ -3042,137 +2965,6 @@ public class JournalArticleLocalServiceImpl
 	public int getArticlesCountByResourcePrimKey(long resourcePrimKey) {
 		return journalArticlePersistence.countByResourcePrimKey(
 			resourcePrimKey);
-	}
-
-	/**
-	 * Returns an ordered range of all the web content articles matching the
-	 * company, version, and workflow status.
-	 *
-	 * <p>
-	 * Useful when paginating results. Returns a maximum of <code>end -
-	 * start</code> instances. <code>start</code> and <code>end</code> are not
-	 * primary keys, they are indexes in the result set. Thus, <code>0</code>
-	 * refers to the first result in the set. Setting both <code>start</code>
-	 * and <code>end</code> to {@link QueryUtil#ALL_POS} will return the full
-	 * result set.
-	 * </p>
-	 *
-	 * @param  companyId the primary key of the web content article's company
-	 * @param  version the web content article's version
-	 * @param  status the web content article's workflow status. For more
-	 *         information see {@link WorkflowConstants} for constants starting
-	 *         with the "STATUS_" prefix.
-	 * @param  start the lower bound of the range of web content articles to
-	 *         return
-	 * @param  end the upper bound of the range of web content articles to
-	 *         return (not inclusive)
-	 * @return the range of matching web content articles ordered by article ID
-	 */
-	@Override
-	public List<JournalArticle> getCompanyArticles(
-		long companyId, double version, int status, int start, int end) {
-
-		if (status == WorkflowConstants.STATUS_ANY) {
-			return journalArticlePersistence.findByC_V(
-				companyId, version, start, end,
-				ArticleIDComparator.getInstance(true));
-		}
-
-		return journalArticlePersistence.findByC_V_ST(
-			companyId, version, status, start, end,
-			ArticleIDComparator.getInstance(true));
-	}
-
-	/**
-	 * Returns an ordered range of all the web content articles matching the
-	 * company and workflow status.
-	 *
-	 * <p>
-	 * Useful when paginating results. Returns a maximum of <code>end -
-	 * start</code> instances. <code>start</code> and <code>end</code> are not
-	 * primary keys, they are indexes in the result set. Thus, <code>0</code>
-	 * refers to the first result in the set. Setting both <code>start</code>
-	 * and <code>end</code> to {@link QueryUtil#ALL_POS} will return the full
-	 * result set.
-	 * </p>
-	 *
-	 * @param  companyId the primary key of the web content article's company
-	 * @param  status the web content article's workflow status. For more
-	 *         information see {@link WorkflowConstants} for constants starting
-	 *         with the "STATUS_" prefix.
-	 * @param  start the lower bound of the range of web content articles to
-	 *         return
-	 * @param  end the upper bound of the range of web content articles to
-	 *         return (not inclusive)
-	 * @return the range of matching web content articles ordered by article ID
-	 */
-	@Override
-	public List<JournalArticle> getCompanyArticles(
-		long companyId, int status, int start, int end) {
-
-		if (status == WorkflowConstants.STATUS_ANY) {
-			return journalArticlePersistence.findByCompanyId(
-				companyId, start, end, ArticleIDComparator.getInstance(true));
-		}
-
-		return journalArticlePersistence.findByC_ST(
-			companyId, status, start, end,
-			ArticleIDComparator.getInstance(true));
-	}
-
-	/**
-	 * Returns the number of web content articles matching the company, version,
-	 * and workflow status.
-	 *
-	 * <p>
-	 * Useful when paginating results. Returns a maximum of <code>end -
-	 * start</code> instances. <code>start</code> and <code>end</code> are not
-	 * primary keys, they are indexes in the result set. Thus, <code>0</code>
-	 * refers to the first result in the set. Setting both <code>start</code>
-	 * and <code>end</code> to {@link QueryUtil#ALL_POS} will return the full
-	 * result set.
-	 * </p>
-	 *
-	 * @param  companyId the primary key of the web content article's company
-	 * @param  version the web content article's version
-	 * @param  status the web content article's workflow status. For more
-	 *         information see {@link WorkflowConstants} for constants starting
-	 *         with the "STATUS_" prefix.
-	 * @param  start the lower bound of the range of web content articles to
-	 *         return
-	 * @param  end the upper bound of the range of web content articles to
-	 *         return (not inclusive)
-	 * @return the number of matching web content articles
-	 */
-	@Override
-	public int getCompanyArticlesCount(
-		long companyId, double version, int status, int start, int end) {
-
-		if (status == WorkflowConstants.STATUS_ANY) {
-			return journalArticlePersistence.countByC_V(companyId, version);
-		}
-
-		return journalArticlePersistence.countByC_V_ST(
-			companyId, version, status);
-	}
-
-	/**
-	 * Returns the number of web content articles matching the company and
-	 * workflow status.
-	 *
-	 * @param  companyId the primary key of the web content article's company
-	 * @param  status the web content article's workflow status. For more
-	 *         information see {@link WorkflowConstants} for constants starting
-	 *         with the "STATUS_" prefix.
-	 * @return the number of matching web content articles
-	 */
-	@Override
-	public int getCompanyArticlesCount(long companyId, int status) {
-		if (status == WorkflowConstants.STATUS_ANY) {
-			return journalArticlePersistence.countByCompanyId(companyId);
-		}
-
-		return journalArticlePersistence.countByC_ST(companyId, status);
 	}
 
 	/**
@@ -3643,22 +3435,6 @@ public class JournalArticleLocalServiceImpl
 			).where(
 				ResourcePermissionTable.INSTANCE.primKey.isNull()
 			));
-	}
-
-	/**
-	 * Returns the number of web content articles that are not recycled.
-	 *
-	 * @param  groupId the primary key of the web content article's group
-	 * @param  folderId the primary key of the web content article folder
-	 * @return the number of web content articles that are not recycled
-	 */
-	@Override
-	public int getNotInTrashArticlesCount(long groupId, long folderId) {
-		QueryDefinition<JournalArticle> queryDefinition = new QueryDefinition<>(
-			WorkflowConstants.STATUS_ANY);
-
-		return journalArticleFinder.countByG_F(
-			groupId, ListUtil.fromArray(folderId), queryDefinition);
 	}
 
 	/**
@@ -4290,6 +4066,13 @@ public class JournalArticleLocalServiceImpl
 
 		_removeArticleLocale(article, languageId);
 
+		if (article.isApproved()) {
+			JournalContent journalContent = _journalContentSnapshot.get();
+
+			journalContent.clearCache(
+				article.getGroupId(), article.getArticleId());
+		}
+
 		FriendlyURLEntry friendlyURLEntry =
 			friendlyURLEntryLocalService.fetchFriendlyURLEntry(
 				article.getGroupId(),
@@ -4781,8 +4564,8 @@ public class JournalArticleLocalServiceImpl
 			try {
 				validateReferences(
 					groupId, folderId, latestArticle.getDDMStructureId(),
-					ddmTemplateKey, layoutUuid, smallImage, smallImageURL,
-					smallImageBytes, smallImageId, smallImageSource, content);
+					ddmTemplateKey, smallImage, smallImageURL, smallImageBytes,
+					smallImageId, smallImageSource, content);
 			}
 			catch (ExportImportContentValidationException
 						exportImportContentValidationException) {
@@ -6295,9 +6078,8 @@ public class JournalArticleLocalServiceImpl
 		}
 
 		JournalArticleResource articleResource =
-			_journalArticleResourceLocalService.
-				fetchJournalArticleResourceByUuidAndGroupId(
-					article.getArticleResourceUuid(), liveGroupId);
+			_journalArticleResourcePersistence.fetchByUUID_G(
+				article.getArticleResourceUuid(), liveGroupId);
 
 		if (articleResource == null) {
 			return null;
@@ -6473,10 +6255,9 @@ public class JournalArticleLocalServiceImpl
 			else {
 				DDMStructure ddmStructure = article.getDDMStructure();
 
-				script = _journalDefaultTemplateProvider.getScript(
-					ddmStructure.getStructureId());
+				script = _getScript(ddmStructure.getStructureId());
 
-				cacheable = _journalDefaultTemplateProvider.isCacheable();
+				cacheable = false;
 			}
 
 			content = _journalTransformer.transform(
@@ -7335,15 +7116,15 @@ public class JournalArticleLocalServiceImpl
 
 	protected void validateReferences(
 			long groupId, long folderId, long ddmStructureId,
-			String ddmTemplateKey, String layoutUuid, boolean smallImage,
-			String smallImageURL, byte[] smallImageBytes, long smallImageId,
-			int smallImageSource, String content)
+			String ddmTemplateKey, boolean smallImage, String smallImageURL,
+			byte[] smallImageBytes, long smallImageId, int smallImageSource,
+			String content)
 		throws PortalException {
 
 		_getModelValidator().validateReferences(
-			groupId, folderId, ddmStructureId, ddmTemplateKey, layoutUuid,
-			smallImage, smallImageURL, smallImageBytes, smallImageId,
-			smallImageSource, content);
+			groupId, folderId, ddmStructureId, ddmTemplateKey, smallImage,
+			smallImageURL, smallImageBytes, smallImageId, smallImageSource,
+			content);
 	}
 
 	@Reference
@@ -7927,7 +7708,7 @@ public class JournalArticleLocalServiceImpl
 				previousApprovedArticle.getVersion(), article.getVersion(),
 				LocaleUtil.toLanguageId(locale), null, null);
 
-			return _diffHtml.replaceStyles(articleDiffs);
+			return DiffHtmlUtil.replaceStyles(articleDiffs);
 		}
 		catch (Exception exception) {
 			if (_log.isDebugEnabled()) {
@@ -8297,6 +8078,56 @@ public class JournalArticleLocalServiceImpl
 			groupId, targetArticleId, WorkflowConstants.STATUS_ANY);
 
 		return latestArticle.getResourcePrimKey();
+	}
+
+	private String _getScript(long ddmStructureId) throws Exception {
+		TemplateHandler templateHandler =
+			TemplateHandlerRegistryUtil.getTemplateHandler(
+				JournalArticle.class.getName());
+
+		Map<String, TemplateVariableGroup> templateVariableGroups =
+			templateHandler.getTemplateVariableGroups(
+				ddmStructureId, TemplateConstants.LANG_TYPE_FTL,
+				LocaleUtil.getMostRelevantLocale());
+
+		TemplateVariableGroup templateVariableGroup =
+			templateVariableGroups.get("fields");
+
+		if (templateVariableGroup == null) {
+			return StringPool.BLANK;
+		}
+
+		Collection<TemplateVariableDefinition> templateVariableDefinitions =
+			templateVariableGroup.getTemplateVariableDefinitions();
+
+		StringBundler sb = new StringBundler(
+			(templateVariableDefinitions.size() * 5) + 2);
+
+		sb.append("<dl>");
+
+		for (TemplateVariableDefinition templateVariableDefinition :
+				templateVariableDefinitions) {
+
+			if ((templateVariableDefinition == null) ||
+				(templateVariableDefinition.getTemplateVariableCodeHandler() ==
+					null)) {
+
+				continue;
+			}
+
+			String code = templateVariableDefinition.generateCode(
+				TemplateConstants.LANG_TYPE_FTL)[0];
+
+			sb.append("<dt class=\"text-capitalize\">");
+			sb.append(HtmlUtil.escape(templateVariableDefinition.getLabel()));
+			sb.append("</dt><dd>");
+			sb.append(code);
+			sb.append("</dd>");
+		}
+
+		sb.append("</dl>");
+
+		return sb.toString();
 	}
 
 	private int _getSmallImageSource(boolean smallImage, String smallImageURL) {
@@ -8692,6 +8523,10 @@ public class JournalArticleLocalServiceImpl
 	private static final Log _log = LogFactoryUtil.getLog(
 		JournalArticleLocalServiceImpl.class);
 
+	private static final Snapshot<JournalContent> _journalContentSnapshot =
+		new Snapshot<>(
+			JournalArticleLocalServiceImpl.class, JournalContent.class);
+
 	@Reference
 	private AssetCategoryLocalService _assetCategoryLocalService;
 
@@ -8702,10 +8537,6 @@ public class JournalArticleLocalServiceImpl
 	@Reference
 	private AssetDisplayPageEntryLocalService
 		_assetDisplayPageEntryLocalService;
-
-	@Reference
-	private AssetDisplayPageFriendlyURLProvider
-		_assetDisplayPageFriendlyURLProvider;
 
 	@Reference
 	private AssetEntryLocalService _assetEntryLocalService;
@@ -8739,9 +8570,6 @@ public class JournalArticleLocalServiceImpl
 
 	@Reference
 	private DDMStructureVersionLocalService _ddmStructureVersionLocalService;
-
-	@Reference
-	private DiffHtml _diffHtml;
 
 	@Reference
 	private DLAppLocalService _dlAppLocalService;
@@ -8785,9 +8613,6 @@ public class JournalArticleLocalServiceImpl
 
 	@Reference
 	private JournalConverter _journalConverter;
-
-	@Reference
-	private JournalDefaultTemplateProvider _journalDefaultTemplateProvider;
 
 	@Reference
 	private JournalFolderPersistence _journalFolderPersistence;

@@ -6,7 +6,6 @@
 import {expect, mergeTests} from '@playwright/test';
 
 import {dataApiHelpersTest} from '../../../../fixtures/dataApiHelpersTest';
-import {featureFlagsTest} from '../../../../fixtures/featureFlagsTest';
 import {loginTest} from '../../../../fixtures/loginTest';
 import getRandomString from '../../../../utils/getRandomString';
 import {PORTLET_URLS} from '../../../../utils/portletUrls';
@@ -60,15 +59,10 @@ test(
 	{tag: '@LPD-85670'},
 	async ({apiHelpers, page, spaceSummaryPage}) => {
 		const description = `Description ${getRandomString()}`;
-		const spaceName = `Space ${getRandomString()}`;
 
-		await apiHelpers.headlessAssetLibrary.createAssetLibrary({
-			name: spaceName,
-			settings: {},
-			type: 'Space',
-		});
+		const space = await apiHelpers.headlessAssetLibrary.createSpace();
 
-		await spaceSummaryPage.goto(spaceName);
+		await spaceSummaryPage.goto(space.name);
 
 		await page.getByRole('button', {name: 'More Actions'}).click();
 		await page.getByRole('menuitem', {name: 'Settings'}).click();
@@ -83,7 +77,7 @@ test(
 
 		await waitForAlert(page, 'Success');
 
-		await spaceSummaryPage.goto(spaceName);
+		await spaceSummaryPage.goto(space.name);
 
 		await page.getByRole('button', {name: 'More Actions'}).click();
 		await page.getByRole('menuitem', {name: 'Settings'}).click();
@@ -96,15 +90,9 @@ test(
 	'Trash entries max age field shows the company default in days and rejects values below 1',
 	{tag: '@LPD-91035'},
 	async ({apiHelpers, page, spaceSummaryPage}) => {
-		const spaceName = `Space ${getRandomString()}`;
+		const space = await apiHelpers.headlessAssetLibrary.createSpace();
 
-		await apiHelpers.headlessAssetLibrary.createAssetLibrary({
-			name: spaceName,
-			settings: {},
-			type: 'Space',
-		});
-
-		await spaceSummaryPage.goto(spaceName);
+		await spaceSummaryPage.goto(space.name);
 
 		await page.getByRole('button', {name: 'More Actions'}).click();
 		await page.getByRole('menuitem', {name: 'Settings'}).click();
@@ -127,7 +115,7 @@ test(
 
 		await waitForAlert(page, 'Success');
 
-		await spaceSummaryPage.goto(spaceName);
+		await spaceSummaryPage.goto(space.name);
 
 		await page.getByRole('button', {name: 'More Actions'}).click();
 		await page.getByRole('menuitem', {name: 'Settings'}).click();
@@ -140,17 +128,11 @@ test(
 	'The Permissions modal can be opened from the All Spaces row actions',
 	{tag: '@LPD-85670'},
 	async ({apiHelpers, page}) => {
-		const spaceName = `Space ${getRandomString()}`;
-
-		await apiHelpers.headlessAssetLibrary.createAssetLibrary({
-			name: spaceName,
-			settings: {},
-			type: 'Space',
-		});
+		const space = await apiHelpers.headlessAssetLibrary.createSpace();
 
 		await page.goto(PORTLET_URLS.cmsAllSpaces);
 
-		const spaceRow = page.getByRole('row', {name: spaceName});
+		const spaceRow = page.getByRole('row', {name: space.name});
 
 		await spaceRow.getByRole('button', {name: 'Actions'}).click();
 
@@ -164,11 +146,7 @@ test(
 	}
 );
 
-const locationProviderTest = mergeTests(
-	test,
-	featureFlagsTest({'LPD-11388': {enabled: true}}),
-	spaceSettingsPagesTest
-);
+const locationProviderTest = mergeTests(test, spaceSettingsPagesTest);
 
 locationProviderTest(
 	'Location provider option and Google Maps API key is saved',
@@ -176,10 +154,8 @@ locationProviderTest(
 	async ({apiHelpers, page, spaceSettingsPage}) => {
 		const googleMapsAPIKey = getRandomString();
 
-		const space = await apiHelpers.headlessAssetLibrary.createAssetLibrary({
+		const space = await apiHelpers.headlessAssetLibrary.createSpace({
 			name: `Space ${getRandomString()}`,
-			settings: {},
-			type: 'Space',
 		});
 
 		await spaceSettingsPage.goto(space.id);

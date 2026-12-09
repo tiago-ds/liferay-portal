@@ -19,6 +19,7 @@ import com.liferay.dynamic.data.mapping.data.provider.DDMDataProviderResponseSta
 import com.liferay.dynamic.data.mapping.data.provider.configuration.DDMDataProviderConfiguration;
 import com.liferay.dynamic.data.mapping.data.provider.settings.DDMDataProviderSettingsProvider;
 import com.liferay.dynamic.data.mapping.model.DDMDataProviderInstance;
+import com.liferay.dynamic.data.mapping.service.DDMDataProviderInstanceLocalService;
 import com.liferay.dynamic.data.mapping.service.DDMDataProviderInstanceService;
 import com.liferay.petra.string.CharPool;
 import com.liferay.petra.string.StringBundler;
@@ -36,6 +37,7 @@ import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.HtmlUtil;
 import com.liferay.portal.kernel.util.Http;
+import com.liferay.portal.kernel.util.InetAddressUtil;
 import com.liferay.portal.kernel.util.KeyValuePair;
 import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.LocaleUtil;
@@ -105,6 +107,10 @@ public class DDMRESTDataProvider implements DDMDataProvider {
 					DDMDataProviderResponseStatus.SERVICE_UNAVAILABLE
 				).build();
 			}
+
+			ddmDataProviderInstance =
+				_ddmDataProviderInstanceLocalService.getDDMDataProviderInstance(
+					ddmDataProviderInstance.getDataProviderInstanceId());
 
 			DDMRESTDataProviderSettings ddmRESTDataProviderSettings =
 				_ddmDataProviderInstanceSettings.getSettings(
@@ -370,6 +376,16 @@ public class DDMRESTDataProvider implements DDMDataProvider {
 
 		URI uri = new URI(url);
 
+		if (!_ddmDataProviderConfiguration.accessLocalNetwork() &&
+			InetAddressUtil.isLocalInetAddress(
+				InetAddressUtil.getInetAddressByName(uri.getHost()))) {
+
+			return DDMDataProviderResponse.Builder.newBuilder(
+			).withStatus(
+				DDMDataProviderResponseStatus.SERVICE_UNAVAILABLE
+			).build();
+		}
+
 		for (String queryParameter :
 				StringUtil.split(uri.getQuery(), StringPool.AMPERSAND)) {
 
@@ -430,16 +446,7 @@ public class DDMRESTDataProvider implements DDMDataProvider {
 		JSONWebServiceClient jsonWebServiceClient =
 			_jsonWebServiceClientFactory.getInstance(
 				HashMapBuilder.<String, Object>put(
-					"hostName",
-					() -> {
-						String host = uri.getHost();
-
-						if (StringUtil.startsWith(host, "www.")) {
-							return host.substring(4);
-						}
-
-						return host;
-					}
+					"hostName", uri.getHost()
 				).put(
 					"hostPort",
 					() -> {
@@ -469,6 +476,8 @@ public class DDMRESTDataProvider implements DDMDataProvider {
 					"password", password
 				).put(
 					"protocol", uri.getScheme()
+				).put(
+					"redirectsEnabled", false
 				).put(
 					"trustSelfSignedCertificates",
 					_ddmDataProviderConfiguration.trustSelfSignedCertificates()
@@ -531,6 +540,10 @@ public class DDMRESTDataProvider implements DDMDataProvider {
 	private static final Pattern _pattern = Pattern.compile("\\{(.+?)\\}");
 
 	private volatile DDMDataProviderConfiguration _ddmDataProviderConfiguration;
+
+	@Reference
+	private DDMDataProviderInstanceLocalService
+		_ddmDataProviderInstanceLocalService;
 
 	@Reference
 	private DDMDataProviderInstanceService _ddmDataProviderInstanceService;

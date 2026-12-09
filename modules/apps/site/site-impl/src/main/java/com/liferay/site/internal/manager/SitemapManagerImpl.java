@@ -31,7 +31,6 @@ import com.liferay.portal.kernel.model.LayoutSet;
 import com.liferay.portal.kernel.model.LayoutTypeController;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.module.configuration.ConfigurationException;
-import com.liferay.portal.kernel.module.util.SystemBundleUtil;
 import com.liferay.portal.kernel.scheduler.SchedulerEngineHelper;
 import com.liferay.portal.kernel.scheduler.SchedulerException;
 import com.liferay.portal.kernel.scheduler.StorageType;
@@ -589,10 +588,10 @@ public class SitemapManagerImpl implements SitemapManager {
 		_assetTypeKeys = Collections.unmodifiableMap(assetTypeKeys);
 
 		_serviceTrackerMap = ServiceTrackerMapFactory.openSingleValueMap(
-			_bundleContext, SitemapURLProvider.class, null,
+			bundleContext, SitemapURLProvider.class, null,
 			(serviceReference, emitter) -> {
 				SitemapURLProvider sitemapURLProvider =
-					_bundleContext.getService(serviceReference);
+					bundleContext.getService(serviceReference);
 
 				emitter.emit(
 					_classNameLocalService.getClassNameId(
@@ -891,6 +890,8 @@ public class SitemapManagerImpl implements SitemapManager {
 
 		PermissionChecker originalPermissionChecker =
 			PermissionThreadLocal.getPermissionChecker();
+		long originalScopeGroupId = themeDisplay.getScopeGroupId();
+		long originalSiteGroupId = themeDisplay.getSiteGroupId();
 
 		_unsafeBiConsumerThreadLocal.set(unsafeBiConsumer);
 
@@ -900,6 +901,9 @@ public class SitemapManagerImpl implements SitemapManager {
 			PermissionThreadLocal.setPermissionChecker(
 				_permissionCheckerFactory.create(
 					_userLocalService.getGuestUser(companyId)));
+
+			themeDisplay.setScopeGroupId(groupId);
+			themeDisplay.setSiteGroupId(groupId);
 
 			Document document = _createSitemapDocument(
 				"urlset", "http://www.sitemaps.org/schemas/sitemap/0.9");
@@ -930,6 +934,9 @@ public class SitemapManagerImpl implements SitemapManager {
 		finally {
 			PermissionThreadLocal.setPermissionChecker(
 				originalPermissionChecker);
+
+			themeDisplay.setScopeGroupId(originalScopeGroupId);
+			themeDisplay.setSiteGroupId(originalSiteGroupId);
 
 			_unsafeBiConsumerThreadLocal.remove();
 		}
@@ -2187,12 +2194,12 @@ public class SitemapManagerImpl implements SitemapManager {
 	private static final Map<String, String> _assetTypeKeysByClassName = Map.of(
 		AssetCategory.class.getName(),
 		SitemapConstants.ASSET_TYPE_KEY_CATEGORIES,
+		"com.liferay.commerce.product.model.CPDefinition",
+		SitemapConstants.ASSET_TYPE_KEY_COMMERCE_PRODUCTS,
 		JournalArticle.class.getName(),
 		SitemapConstants.ASSET_TYPE_KEY_WEB_CONTENT, Layout.class.getName(),
 		SitemapConstants.ASSET_TYPE_KEY_PAGES, ObjectEntry.class.getName(),
 		SitemapConstants.ASSET_TYPE_KEY_OBJECT_ENTRIES);
-	private static final BundleContext _bundleContext =
-		SystemBundleUtil.getBundleContext();
 
 	private Map<String, Long> _assetTypeClassNameIds;
 	private Map<Long, String> _assetTypeKeys;

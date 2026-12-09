@@ -25,6 +25,7 @@ import com.liferay.commerce.product.constants.CommerceChannelAccountEntryRelCons
 import com.liferay.commerce.product.exception.CPDefinitionDeliveryMaxSubscriptionCyclesException;
 import com.liferay.commerce.product.exception.CPDefinitionDisplayDateException;
 import com.liferay.commerce.product.exception.CPDefinitionExpirationDateException;
+import com.liferay.commerce.product.exception.CPDefinitionGroupIdException;
 import com.liferay.commerce.product.exception.CPDefinitionIgnoreSKUCombinationsException;
 import com.liferay.commerce.product.exception.CPDefinitionMaxSubscriptionCyclesException;
 import com.liferay.commerce.product.exception.CPDefinitionMetaDescriptionException;
@@ -32,6 +33,7 @@ import com.liferay.commerce.product.exception.CPDefinitionMetaKeywordsException;
 import com.liferay.commerce.product.exception.CPDefinitionMetaTitleException;
 import com.liferay.commerce.product.exception.CPDefinitionProductTypeNameException;
 import com.liferay.commerce.product.exception.CPDefinitionSubscriptionLengthException;
+import com.liferay.commerce.product.exception.NoSuchCPDefinitionException;
 import com.liferay.commerce.product.model.CPAttachmentFileEntry;
 import com.liferay.commerce.product.model.CPConfigurationEntry;
 import com.liferay.commerce.product.model.CPConfigurationEntrySetting;
@@ -137,7 +139,6 @@ import com.liferay.portal.kernel.service.ServiceContextThreadLocal;
 import com.liferay.portal.kernel.service.UserLocalService;
 import com.liferay.portal.kernel.service.WorkflowDefinitionLinkLocalService;
 import com.liferay.portal.kernel.service.WorkflowInstanceLinkLocalService;
-import com.liferay.portal.kernel.settings.CompanyServiceSettingsLocator;
 import com.liferay.portal.kernel.systemevent.SystemEvent;
 import com.liferay.portal.kernel.transaction.TransactionCallbackUtil;
 import com.liferay.portal.kernel.util.ArrayUtil;
@@ -450,8 +451,30 @@ public class CPDefinitionLocalServiceImpl
 				externalReferenceCode, serviceContext.getCompanyId());
 
 			if (cProduct != null) {
+				if (cProduct.getGroupId() != groupId) {
+					throw new CPDefinitionGroupIdException(
+						StringBundler.concat(
+							"Commerce product ", cProduct.getCProductId(),
+							" does not belong to group ", groupId));
+				}
+
 				if (cpDefinitionId == 0) {
 					cpDefinitionId = cProduct.getPublishedCPDefinitionId();
+				}
+				else {
+					CPDefinition cpDefinition =
+						cpDefinitionPersistence.findByPrimaryKey(
+							cpDefinitionId);
+
+					if (cpDefinition.getCProductId() !=
+							cProduct.getCProductId()) {
+
+						throw new NoSuchCPDefinitionException(
+							StringBundler.concat(
+								"Commerce product definition ", cpDefinitionId,
+								" does not belong to commerce product ",
+								cProduct.getCProductId()));
+					}
 				}
 
 				CPDefinition cpDefinition =
@@ -540,6 +563,7 @@ public class CPDefinitionLocalServiceImpl
 		CProduct newCProduct = (CProduct)originalCProduct.clone();
 
 		newCProduct.setUuid(PortalUUIDUtil.generate());
+		newCProduct.setNew(true);
 
 		long cProductId = counterLocalService.increment();
 
@@ -904,6 +928,13 @@ public class CPDefinitionLocalServiceImpl
 
 		CPDefinition sourceCPDefinition =
 			cpDefinitionPersistence.findByPrimaryKey(sourceCPDefinitionId);
+
+		if (sourceCPDefinition.getGroupId() != groupId) {
+			throw new CPDefinitionGroupIdException(
+				StringBundler.concat(
+					"Commerce product definition ", sourceCPDefinitionId,
+					" does not belong to group ", groupId));
+		}
 
 		CProduct sourceCProduct = _cProductPersistence.fetchByPrimaryKey(
 			sourceCPDefinition.getCProductId());
@@ -1455,8 +1486,14 @@ public class CPDefinitionLocalServiceImpl
 	}
 
 	@Override
-	public void deleteCPDefinitions(long cProductId, int status) {
-		cpDefinitionPersistence.removeByC_S(cProductId, status);
+	public void deleteCPDefinitions(long cProductId, int status)
+		throws PortalException {
+
+		for (CPDefinition cpDefinition :
+				cpDefinitionPersistence.findByC_S(cProductId, status)) {
+
+			cpDefinitionLocalService.deleteCPDefinition(cpDefinition);
+		}
 	}
 
 	@Override
@@ -1778,13 +1815,6 @@ public class CPDefinitionLocalServiceImpl
 
 	@Override
 	public List<CPDefinition> getCPDefinitions(
-		long groupId, boolean subscriptionEnabled) {
-
-		return cpDefinitionPersistence.findByG_SE(groupId, subscriptionEnabled);
-	}
-
-	@Override
-	public List<CPDefinition> getCPDefinitions(
 		long groupId, int status, int start, int end) {
 
 		if (status == WorkflowConstants.STATUS_ANY) {
@@ -1850,14 +1880,6 @@ public class CPDefinitionLocalServiceImpl
 	}
 
 	@Override
-	public int getCPDefinitionsCount(
-		long groupId, boolean subscriptionEnabled) {
-
-		return cpDefinitionPersistence.countByG_SE(
-			groupId, subscriptionEnabled);
-	}
-
-	@Override
 	public int getCPDefinitionsCount(long groupId, int status) {
 		if (status == WorkflowConstants.STATUS_ANY) {
 			return cpDefinitionPersistence.countByGroupId(groupId);
@@ -1871,28 +1893,6 @@ public class CPDefinitionLocalServiceImpl
 		throws PortalException {
 
 		return cpDefinitionPersistence.findByC_V(cProductId, version);
-	}
-
-	@Override
-	public List<CPDefinition> getCProductCPDefinitions(
-		long cProductId, int status, int start, int end) {
-
-		return cpDefinitionPersistence.findByC_S(
-			cProductId, status, start, end);
-	}
-
-	@Override
-	public List<CPDefinition> getCProductCPDefinitions(
-		long cProductId, int status, int start, int end,
-		OrderByComparator<CPDefinition> orderByComparator) {
-
-		return cpDefinitionPersistence.findByC_S(
-			cProductId, status, start, end, orderByComparator);
-	}
-
-	@Override
-	public int getCProductCPDefinitionsCount(long cProductId, int status) {
-		return cpDefinitionPersistence.countByC_S(cProductId, status);
 	}
 
 	@Override
@@ -2186,11 +2186,8 @@ public class CPDefinitionLocalServiceImpl
 
 		try {
 			CProductVersionConfiguration cProductVersionConfiguration =
-				_configurationProvider.getConfiguration(
-					CProductVersionConfiguration.class,
-					new CompanyServiceSettingsLocator(
-						companyId,
-						CProductVersionConfiguration.class.getName()));
+				_configurationProvider.getCompanyConfiguration(
+					CProductVersionConfiguration.class, companyId);
 
 			threshold = cProductVersionConfiguration.versionThreshold();
 		}
@@ -3454,11 +3451,8 @@ public class CPDefinitionLocalServiceImpl
 	private boolean _isVersioningEnabled(long companyId) {
 		try {
 			CProductVersionConfiguration cProductVersionConfiguration =
-				_configurationProvider.getConfiguration(
-					CProductVersionConfiguration.class,
-					new CompanyServiceSettingsLocator(
-						companyId,
-						CProductVersionConfiguration.class.getName()));
+				_configurationProvider.getCompanyConfiguration(
+					CProductVersionConfiguration.class, companyId);
 
 			if (cProductVersionConfiguration.enabled()) {
 				return true;

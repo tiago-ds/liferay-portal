@@ -56,11 +56,8 @@ jobs:
                     -   aws/platform
                     -   azure/aks
                     -   azure/platform
-                    -   gcp/gitops/platform
-                    -   gcp/gitops/resources
                     -   gcp/gke
                     -   gcp/platform
-                    -   modules/argocd
 on:
     workflow_call:
 permissions:

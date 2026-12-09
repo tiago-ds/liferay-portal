@@ -5,6 +5,7 @@
 
 package com.liferay.portal.osgi.web.servlet.context.helper.internal.definition;
 
+import com.liferay.petra.reflect.ReflectionUtil;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
@@ -935,29 +936,9 @@ public class WebXMLDefinitionLoader extends DefaultHandler {
 	private void _collectAnnotatedClasses(
 		WebXMLDefinition webXMLDefinition, Class<?> clazz) {
 
-		WebServlet webServlet = null;
-
-		try {
-			webServlet = clazz.getAnnotation(WebServlet.class);
-		}
-		catch (Exception exception) {
-
-			// See http://bugs.java.com/view_bug.do?bug_id=7183985 and LPS-69679
-
-			if (_log.isDebugEnabled()) {
-				_log.debug(
-					StringBundler.concat(
-						"Unexpected error retrieving the annotation ",
-						WebServlet.class, "from class ", clazz,
-						" because a some dependency may not be present in the ",
-						"classpath"),
-					exception);
-			}
-
-			return;
-		}
-
 		boolean annotated = false;
+
+		WebServlet webServlet = clazz.getAnnotation(WebServlet.class);
 
 		if (webServlet != null) {
 			annotated = true;
@@ -1058,7 +1039,7 @@ public class WebXMLDefinitionLoader extends DefaultHandler {
 			Class<? extends Filter> filterClass = clazz.asSubclass(
 				Filter.class);
 
-			return filterClass.newInstance();
+			return ReflectionUtil.newInstance(filterClass);
 		}
 		catch (Exception exception) {
 			_log.error(
@@ -1078,7 +1059,7 @@ public class WebXMLDefinitionLoader extends DefaultHandler {
 			Class<? extends EventListener> eventListenerClass =
 				clazz.asSubclass(EventListener.class);
 
-			return eventListenerClass.newInstance();
+			return ReflectionUtil.newInstance(eventListenerClass);
 		}
 		catch (Exception exception) {
 			_log.error(
@@ -1098,7 +1079,7 @@ public class WebXMLDefinitionLoader extends DefaultHandler {
 			Class<? extends Servlet> servletClass = clazz.asSubclass(
 				Servlet.class);
 
-			return servletClass.newInstance();
+			return ReflectionUtil.newInstance(servletClass);
 		}
 		catch (Exception exception) {
 			_log.error(

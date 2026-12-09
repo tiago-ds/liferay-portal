@@ -202,8 +202,7 @@ public class WebSsoProfileImpl extends BaseProfile implements WebSsoProfile {
 		try {
 			messageContext = _decodeAuthnResponse(
 				httpServletRequest, httpServletResponse,
-				samlBindingProvider.getSamlBinding(
-					SAMLConstants.SAML2_POST_BINDING_URI));
+				getSamlBinding(SAMLConstants.SAML2_POST_BINDING_URI));
 
 			_processResponse(
 				messageContext, httpServletRequest, httpServletResponse);
@@ -404,12 +403,11 @@ public class WebSsoProfileImpl extends BaseProfile implements WebSsoProfile {
 		if (StringUtil.equalsIgnoreCase(
 				httpServletRequest.getMethod(), "GET")) {
 
-			samlBinding = samlBindingProvider.getSamlBinding(
+			samlBinding = getSamlBinding(
 				SAMLConstants.SAML2_REDIRECT_BINDING_URI);
 		}
 		else {
-			samlBinding = samlBindingProvider.getSamlBinding(
-				SAMLConstants.SAML2_POST_BINDING_URI);
+			samlBinding = getSamlBinding(SAMLConstants.SAML2_POST_BINDING_URI);
 		}
 
 		if (idpInitiatedSSO) {
@@ -899,10 +897,7 @@ public class WebSsoProfileImpl extends BaseProfile implements WebSsoProfile {
 				" including clock skew ", clockSkew));
 	}
 
-	protected void verifyReplay(
-			MessageContext<?> messageContext, Assertion assertion)
-		throws PortalException {
-
+	protected void verifyReplay(Assertion assertion) throws PortalException {
 		Issuer issuer = assertion.getIssuer();
 
 		String idpEntityId = issuer.getValue();
@@ -2059,7 +2054,7 @@ public class WebSsoProfileImpl extends BaseProfile implements WebSsoProfile {
 		MessageContext<?> messageContext =
 			samlSsoRequestContext.getSAMLMessageContext();
 
-		SamlBinding samlBinding = samlBindingProvider.getSamlBinding(
+		SamlBinding samlBinding = getSamlBinding(
 			SAMLConstants.SAML2_POST_BINDING_URI);
 
 		AssertionConsumerService assertionConsumerService =
@@ -2143,7 +2138,7 @@ public class WebSsoProfileImpl extends BaseProfile implements WebSsoProfile {
 		MessageContext<?> messageContext =
 			samlSsoRequestContext.getSAMLMessageContext();
 
-		SamlBinding samlBinding = samlBindingProvider.getSamlBinding(
+		SamlBinding samlBinding = getSamlBinding(
 			SAMLConstants.SAML2_POST_BINDING_URI);
 
 		AssertionConsumerService assertionConsumerService =
@@ -2321,7 +2316,7 @@ public class WebSsoProfileImpl extends BaseProfile implements WebSsoProfile {
 			TrustEngine<Signature> trustEngine)
 		throws PortalException {
 
-		verifyReplay(messageContext, assertion);
+		verifyReplay(assertion);
 		verifyIssuer(messageContext, assertion.getIssuer());
 		verifyAssertionSignature(
 			httpServletRequest, messageContext, assertion.getSignature(),

@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 
 import java.net.MalformedURLException;
-import java.net.URISyntaxException;
 import java.net.URL;
 
 import java.text.ParseException;
@@ -39,6 +38,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.http.client.utils.URIBuilder;
 
 import org.dom4j.Document;
 import org.dom4j.DocumentException;
@@ -344,6 +344,12 @@ public abstract class BaseBuild implements Build {
 			return _buildJSONObject;
 		}
 
+		if (_cachedDownstreamBuildReport != null) {
+			_buildJSONObject = _getCachedBuildJSONObject();
+
+			return _buildJSONObject;
+		}
+
 		String archiveFileContent = getArchiveFileContent("api/json");
 
 		if (!JenkinsResultsParserUtil.isNullOrEmpty(archiveFileContent)) {
@@ -374,6 +380,10 @@ public abstract class BaseBuild implements Build {
 
 	@Override
 	public JSONObject getBuildJSONObject(String tree) {
+		if (_cachedDownstreamBuildReport != null) {
+			return getBuildJSONObject();
+		}
+
 		String archiveFileContent = getArchiveFileContent("api/json");
 
 		if (!JenkinsResultsParserUtil.isNullOrEmpty(archiveFileContent)) {
@@ -806,26 +816,10 @@ public abstract class BaseBuild implements Build {
 			return null;
 		}
 
-		StringBuffer sb = new StringBuffer(jobURL);
+		URIBuilder uriBuilder = JenkinsResultsParserUtil.newURIBuilder(
+			jobURL + "/buildWithParameters", getParameters());
 
-		sb.append("/buildWithParameters?");
-
-		Map<String, String> parameters = new HashMap<>(getParameters());
-
-		for (Map.Entry<String, String> parameter : parameters.entrySet()) {
-			sb.append(
-				JenkinsResultsParserUtil.encodeURLParameterPart(
-					parameter.getKey()));
-			sb.append("=");
-			sb.append(
-				JenkinsResultsParserUtil.encodeURLParameterPart(
-					parameter.getValue()));
-			sb.append("&");
-		}
-
-		sb.deleteCharAt(sb.length() - 1);
-
-		return sb.toString();
+		return uriBuilder.toString();
 	}
 
 	@Override
@@ -987,13 +981,7 @@ public abstract class BaseBuild implements Build {
 		String jobURL = JenkinsResultsParserUtil.combine(
 			jenkinsMaster.getRemoteURL(), "job/", _jobName);
 
-		try {
-			return JenkinsResultsParserUtil.encode(jobURL);
-		}
-		catch (MalformedURLException | URISyntaxException exception) {
-			throw new RuntimeException(
-				"Unable to encode job URL " + jobURL, exception);
-		}
+		return JenkinsResultsParserUtil.normalizeURL(jobURL);
 	}
 
 	@Override
@@ -1135,8 +1123,8 @@ public abstract class BaseBuild implements Build {
 
 		String status = getStatus();
 
-		if (!Objects.equals(status, "reported") &&
-			!Objects.equals(status, "completed")) {
+		if (!Objects.equals(status, "completed") &&
+			!Objects.equals(status, "reporting")) {
 
 			return null;
 		}
@@ -1327,6 +1315,12 @@ public abstract class BaseBuild implements Build {
 	@Override
 	public JSONObject getTestReportJSONObject(boolean checkCache) {
 		if (_testReportJSONObject != null) {
+			return _testReportJSONObject;
+		}
+
+		if (_cachedDownstreamBuildReport != null) {
+			_testReportJSONObject = _getCachedTestReportJSONObject();
+
 			return _testReportJSONObject;
 		}
 
@@ -2161,6 +2155,15 @@ public abstract class BaseBuild implements Build {
 			_jenkinsMaster = cachedDownstreamBuildReport.getJenkinsMaster();
 
 			_jenkinsCohort = _jenkinsMaster.getJenkinsCohort();
+
+			JSONObject buildReportJSONObject =
+				cachedDownstreamBuildReport.getBuildReportJSONObject();
+
+			if ((buildReportJSONObject != null) &&
+				buildReportJSONObject.has("startTime")) {
+
+				startTime = buildReportJSONObject.getLong("startTime");
+			}
 		}
 		else {
 			if (buildURL.contains("buildWithParameters")) {
@@ -2266,6 +2269,10 @@ public abstract class BaseBuild implements Build {
 
 	protected List<Callable<Object>> getArchiveCallables() {
 		List<Callable<Object>> archiveCallables = new ArrayList<>();
+
+		if (_cachedDownstreamBuildReport != null) {
+			return archiveCallables;
+		}
 
 		JenkinsMaster jenkinsMaster = getJenkinsMaster();
 
@@ -3127,18 +3134,17 @@ public abstract class BaseBuild implements Build {
 	}
 
 	protected void loadParametersFromQueryString(String queryString) {
-		for (String parameter : queryString.split("&")) {
-			if (!parameter.contains("=")) {
+		Map<String, String> queryParameters =
+			JenkinsResultsParserUtil.getQueryParameters(queryString);
+
+		for (Map.Entry<String, String> entry : queryParameters.entrySet()) {
+			String value = entry.getValue();
+
+			if (value == null) {
 				continue;
 			}
 
-			String[] parameterParts = parameter.split("=", 2);
-
-			_parameters.put(
-				JenkinsResultsParserUtil.decodeURLParameterPart(
-					parameterParts[0]),
-				JenkinsResultsParserUtil.decodeURLParameterPart(
-					parameterParts[1]));
+			_parameters.put(entry.getKey(), value);
 		}
 	}
 
@@ -3229,8 +3235,15 @@ public abstract class BaseBuild implements Build {
 			readyToArchive = false;
 		}
 		else if (!(this instanceof TopLevelBuild)) {
-			JSONObject buildJSONObject = JenkinsAPIUtil.getAPIJSONObject(
-				getBuildURL(), "duration");
+			JSONObject buildJSONObject = null;
+
+			if (_cachedDownstreamBuildReport != null) {
+				buildJSONObject = getBuildJSONObject();
+			}
+			else {
+				buildJSONObject = JenkinsAPIUtil.getAPIJSONObject(
+					getBuildURL(), "duration");
+			}
 
 			if (buildJSONObject != null) {
 				long duration = buildJSONObject.optLong("duration", 0L);
@@ -3349,6 +3362,64 @@ public abstract class BaseBuild implements Build {
 
 	private void _archiveTestReportJSON() {
 		_archive(null, false, "testReport/api/json");
+	}
+
+	private JSONObject _getCachedBuildJSONObject() {
+		JSONArray parametersJSONArray = new JSONArray();
+
+		Map<String, String> parameters = getParameters();
+
+		for (Map.Entry<String, String> entry : parameters.entrySet()) {
+			parametersJSONArray.put(
+				new JSONObject(
+				).put(
+					"name", entry.getKey()
+				).put(
+					"value", entry.getValue()
+				));
+		}
+
+		long timestamp = 0;
+
+		if (startTime != null) {
+			timestamp = startTime;
+		}
+
+		return new JSONObject(
+		).put(
+			"actions",
+			new JSONArray(
+			).put(
+				new JSONObject(
+				).put(
+					"parameters", parametersJSONArray
+				)
+			).put(
+				new JSONObject(
+				).put(
+					"queuingDurationMillis", 0
+				)
+			)
+		).put(
+			"duration", _duration
+		).put(
+			"result", _result
+		).put(
+			"timestamp", timestamp
+		).put(
+			"url", getBuildURL()
+		);
+	}
+
+	private JSONObject _getCachedTestReportJSONObject() {
+		return new JSONObject(
+		).put(
+			"failCount", _cachedDownstreamBuildReport.getFailCount()
+		).put(
+			"passCount", _cachedDownstreamBuildReport.getPassCount()
+		).put(
+			"skipCount", _cachedDownstreamBuildReport.getSkipCount()
+		);
 	}
 
 	private int _getMaximumInvocationCount() {
@@ -3686,8 +3757,11 @@ public abstract class BaseBuild implements Build {
 			JenkinsResultsParserUtil.decodeURLParameterPart(
 				invocationURLMatcher.group("jobName")));
 
-		loadParametersFromQueryString(
-			invocationURLMatcher.group("queryString"));
+		String queryString = invocationURLMatcher.group("queryString");
+
+		if (queryString != null) {
+			loadParametersFromQueryString(queryString);
+		}
 
 		String masterId = invocationURLMatcher.group("masterId");
 
@@ -3730,7 +3804,7 @@ public abstract class BaseBuild implements Build {
 		JenkinsResultsParserUtil.combine(
 			"\\w+://(?<cohortName>test-\\d+)(-(?<masterId>\\d+))?",
 			"(\\.liferay\\.com)?/+job\\/+(?<jobName>[^\\/]+).*\\/",
-			"buildWithParameters\\?(?<queryString>.*)"));
+			"buildWithParameters(\\?(?<queryString>.*))?"));
 	private static final Pattern _testrayCloudObjectURLPattern =
 		Pattern.compile(
 			JenkinsResultsParserUtil.combine(
