@@ -183,10 +183,8 @@ const StageMetrics = ({
 };
 
 interface ILifecycleChartProps {
-	description?: string;
 	error?: boolean;
 	loading?: boolean;
-	name?: string;
 	stages?: ILifecycleStage[];
 }
 
@@ -259,13 +257,7 @@ const StageCards = ({stages}: IStageCardsProps) => {
 	);
 };
 
-const LifecycleChart = ({
-	description,
-	error,
-	loading,
-	name,
-	stages,
-}: ILifecycleChartProps) => {
+const LifecycleChart = ({error, loading, stages}: ILifecycleChartProps) => {
 	if (!loading && !error && !stages?.length) {
 		return null;
 	}
@@ -301,11 +293,15 @@ const LifecycleChart = ({
 				className="p-3"
 				minHeight={loading ? LOADING_CARD_MIN_HEIGHT : undefined}
 			>
-				<Card.Title>{name}</Card.Title>
+				<Card.Title>
+					{Liferay.Language.get('account-lifecycle')}
+				</Card.Title>
 				<Card.Body noPadding>
 					<div className="mt-1">
 						<Text color="secondary" size={3}>
-							{description}
+							{Liferay.Language.get(
+								'account-distribution-across-lifecycle-stages-for-the-selected-timeframe'
+							)}
 						</Text>
 
 						{renderStages()}
