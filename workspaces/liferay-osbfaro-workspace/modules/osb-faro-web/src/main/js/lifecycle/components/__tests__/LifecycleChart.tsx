@@ -93,31 +93,11 @@ const getStageNames = (container: HTMLElement) =>
 describe('LifecycleChart', () => {
 	afterEach(cleanup);
 
-	it('should title the card with the lifecycle name and description', () => {
-		renderChart({
-			description: 'Lifecycle for marketing-qualified accounts',
-			name: 'Growth and Retention Hub',
-			stages: sampleStages,
-		});
+	it('should title the card with the fixed account lifecycle copy', () => {
+		renderChart({stages: sampleStages});
 
-		expect(
-			screen.getByText('Growth and Retention Hub')
-		).toBeInTheDocument();
-		expect(
-			screen.getByText('Lifecycle for marketing-qualified accounts')
-		).toBeInTheDocument();
-	});
-
-	it('should show only the lifecycle name when it has no description', () => {
-		renderChart({
-			name: 'Growth and Retention Hub',
-			stages: sampleStages,
-		});
-
-		expect(
-			screen.getByText('Growth and Retention Hub')
-		).toBeInTheDocument();
-		expect(screen.queryByText(/the distribution of accounts/i)).toBeNull();
+		expect(screen.getByText(/^account.lifecycle$/i)).toBeInTheDocument();
+		expect(screen.getByText(/account.distribution/i)).toBeInTheDocument();
 	});
 
 	it('should render a loading spinner while the request is in flight', () => {
