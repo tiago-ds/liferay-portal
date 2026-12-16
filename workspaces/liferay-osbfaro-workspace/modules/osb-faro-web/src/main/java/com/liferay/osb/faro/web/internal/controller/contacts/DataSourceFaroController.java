@@ -10,6 +10,7 @@ import com.liferay.document.library.kernel.model.DLFileVersion;
 import com.liferay.document.library.kernel.service.DLFileEntryLocalService;
 import com.liferay.osb.faro.constants.ContactsConstants;
 import com.liferay.osb.faro.engine.client.constants.FieldMappingConstants;
+import com.liferay.osb.faro.engine.client.constants.OSBAsahHeaderConstants;
 import com.liferay.osb.faro.engine.client.exception.InvalidFilterException;
 import com.liferay.osb.faro.engine.client.model.ChannelDataSource;
 import com.liferay.osb.faro.engine.client.model.ChannelsConfiguration;
@@ -86,6 +87,8 @@ import com.liferay.portal.kernel.util.Validator;
 
 import jakarta.annotation.security.RolesAllowed;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.DefaultValue;
@@ -99,6 +102,7 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
 
 import java.io.File;
@@ -1475,10 +1479,11 @@ public class DataSourceFaroController extends BaseFaroController {
 	@Path("/{id}")
 	@POST
 	@Unauthenticated
-	public DataSource postDataSourceCredentials(
+	public Response postDataSourceCredentials(
 			@PathParam("groupId") long groupId, @PathParam("id") String id,
 			@FormParam("oAuthClientId") String oAuthClientId,
-			@FormParam("oAuthClientSecret") String oAuthClientSecret)
+			@FormParam("oAuthClientSecret") String oAuthClientSecret,
+			@Context HttpServletRequest httpServletRequest)
 		throws Exception {
 
 		FaroProject faroProject =
@@ -1487,21 +1492,36 @@ public class DataSourceFaroController extends BaseFaroController {
 		DataSource dataSource = contactsEngineClient.getDataSource(
 			faroProject, id);
 
+		if (Validator.isNull(dataSource.getFaroBackendSecuritySignature()) ||
+			!Objects.equals(
+				dataSource.getFaroBackendSecuritySignature(),
+				httpServletRequest.getHeader(
+					OSBAsahHeaderConstants.FARO_BACKEND_SECURITY_SIGNATURE))) {
+
+			throw new FaroException(
+				"You do not have the required permissions",
+				Response.Status.FORBIDDEN);
+		}
+
 		if (Objects.equals(
 				dataSource.getState(), DataSource.State.DISCONNECTED.name()) &&
 			Objects.equals(
 				dataSource.getStatus(), DataSource.Status.INACTIVE.name())) {
 
-			return dataSource;
+			return Response.ok(
+			).build();
 		}
 
-		return contactsEngineClient.patchDataSource(
+		contactsEngineClient.patchDataSource(
 			faroProject, id, null,
 			OAuthUtil.getOAuth20Credentials(
 				"CLIENT_CREDENTIALS", "", "", "", oAuthClientId,
 				oAuthClientSecret, "LIFERAY"),
 			null, null, null, null, null, DataSource.Status.ACTIVE.toString(),
 			null, 0);
+
+		return Response.ok(
+		).build();
 	}
 
 	@PATCH
