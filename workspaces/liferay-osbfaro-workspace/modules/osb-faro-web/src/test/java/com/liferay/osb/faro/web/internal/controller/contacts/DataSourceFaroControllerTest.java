@@ -7,6 +7,7 @@ package com.liferay.osb.faro.web.internal.controller.contacts;
 
 import com.liferay.osb.faro.engine.client.ContactsEngineClient;
 import com.liferay.osb.faro.engine.client.constants.FieldMappingConstants;
+import com.liferay.osb.faro.engine.client.model.Credentials;
 import com.liferay.osb.faro.engine.client.model.DataSource;
 import com.liferay.osb.faro.engine.client.model.DataSourceEntity;
 import com.liferay.osb.faro.engine.client.model.DataSourceField;
@@ -16,6 +17,7 @@ import com.liferay.osb.faro.engine.client.model.Field;
 import com.liferay.osb.faro.engine.client.model.FieldMapping;
 import com.liferay.osb.faro.engine.client.model.Provider;
 import com.liferay.osb.faro.engine.client.model.Results;
+import com.liferay.osb.faro.engine.client.model.credentials.OAuth2Credentials;
 import com.liferay.osb.faro.engine.client.model.provider.ConnectorProvider;
 import com.liferay.osb.faro.engine.client.model.provider.SalesforceProvider;
 import com.liferay.osb.faro.model.FaroProject;
@@ -40,6 +42,8 @@ import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.util.Base64;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.LocaleUtil;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 import jakarta.ws.rs.core.Response;
 
@@ -881,6 +885,79 @@ public class DataSourceFaroControllerTest {
 	}
 
 	@Test
+	public void testPostDataSourceCredentials() throws Exception {
+		DataSource dataSource = new DataSource();
+		String id = RandomTestUtil.randomString();
+
+		Mockito.when(
+			_contactsEngineClient.getDataSource(_faroProject, id)
+		).thenReturn(
+			dataSource
+		);
+
+		_testPostDataSourceCredentialsFails(null, id);
+		_testPostDataSourceCredentialsFails(RandomTestUtil.randomString(), id);
+
+		String faroBackendSecuritySignature = RandomTestUtil.randomString();
+
+		dataSource.setFaroBackendSecuritySignature(
+			faroBackendSecuritySignature);
+
+		_testPostDataSourceCredentialsFails(null, id);
+		_testPostDataSourceCredentialsFails(RandomTestUtil.randomString(), id);
+
+		Mockito.when(
+			_httpServletRequest.getHeader(
+				"OSB-Asah-Faro-Backend-Security-Signature")
+		).thenReturn(
+			faroBackendSecuritySignature
+		);
+
+		String oAuthClientId = RandomTestUtil.randomString();
+		String oAuthClientSecret = RandomTestUtil.randomString();
+
+		Response response = _dataSourceFaroController.postDataSourceCredentials(
+			RandomTestUtil.randomLong(), id, oAuthClientId, oAuthClientSecret,
+			_httpServletRequest);
+
+		Assert.assertNull(response.getEntity());
+		Assert.assertEquals(
+			Response.Status.OK.getStatusCode(), response.getStatus());
+
+		dataSource.setState(DataSource.State.DISCONNECTED.name());
+		dataSource.setStatus(DataSource.Status.INACTIVE.name());
+
+		response = _dataSourceFaroController.postDataSourceCredentials(
+			RandomTestUtil.randomLong(), id, RandomTestUtil.randomString(),
+			RandomTestUtil.randomString(), _httpServletRequest);
+
+		Assert.assertNull(response.getEntity());
+		Assert.assertEquals(
+			Response.Status.OK.getStatusCode(), response.getStatus());
+
+		ArgumentCaptor<Credentials> credentialsArgumentCaptor =
+			ArgumentCaptor.forClass(Credentials.class);
+
+		Mockito.verify(
+			_contactsEngineClient
+		).patchDataSource(
+			Mockito.eq(_faroProject), Mockito.eq(id), Mockito.isNull(),
+			credentialsArgumentCaptor.capture(), Mockito.isNull(),
+			Mockito.isNull(), Mockito.isNull(), Mockito.isNull(),
+			Mockito.isNull(), Mockito.eq("ACTIVE"), Mockito.isNull(),
+			Mockito.eq(0L)
+		);
+
+		OAuth2Credentials oAuth2Credentials =
+			(OAuth2Credentials)credentialsArgumentCaptor.getValue();
+
+		Assert.assertEquals(
+			oAuthClientId, oAuth2Credentials.getOAuthClientId());
+		Assert.assertEquals(
+			oAuthClientSecret, oAuth2Credentials.getOAuthClientSecret());
+	}
+
+	@Test
 	public void testReconnect() throws Exception {
 		DataSource dataSource = Mockito.mock(DataSource.class);
 
@@ -975,6 +1052,33 @@ public class DataSourceFaroControllerTest {
 		return errorResponse.getMessage();
 	}
 
+	private void _testPostDataSourceCredentialsFails(
+			String faroBackendSecuritySignature, String id)
+		throws Exception {
+
+		Mockito.when(
+			_httpServletRequest.getHeader(
+				"OSB-Asah-Faro-Backend-Security-Signature")
+		).thenReturn(
+			faroBackendSecuritySignature
+		);
+
+		try {
+			_dataSourceFaroController.postDataSourceCredentials(
+				RandomTestUtil.randomLong(), id, RandomTestUtil.randomString(),
+				RandomTestUtil.randomString(), _httpServletRequest);
+
+			Assert.fail();
+		}
+		catch (FaroException faroException) {
+			Response response = faroException.getResponse();
+
+			Assert.assertEquals(
+				Response.Status.FORBIDDEN.getStatusCode(),
+				response.getStatus());
+		}
+	}
+
 	private final ContactsCSVHelper _contactsCSVHelper = Mockito.mock(
 		ContactsCSVHelper.class);
 	private final ContactsEngineClient _contactsEngineClient = Mockito.mock(
@@ -984,5 +1088,7 @@ public class DataSourceFaroControllerTest {
 	private final FaroProject _faroProject = Mockito.mock(FaroProject.class);
 	private final FaroProjectLocalService _faroProjectLocalService =
 		Mockito.mock(FaroProjectLocalService.class);
+	private final HttpServletRequest _httpServletRequest = Mockito.mock(
+		HttpServletRequest.class);
 
 }
