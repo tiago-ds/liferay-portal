@@ -597,7 +597,7 @@ public class AnalyticsBatchExportImportManagerImpl
 				"No OAuth 2 application found for ANALYTICS-CLOUD");
 		}
 
-		Http.Options options = new Http.Options();
+		Http.Options options = _getOptions(companyId);
 
 		options.addPart("oAuthClientId", oAuth2Application.getClientId());
 		options.addPart(
