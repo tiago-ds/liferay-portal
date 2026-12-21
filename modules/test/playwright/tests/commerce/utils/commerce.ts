@@ -25,7 +25,7 @@ import {waitForAlert} from '../../../utils/waitForAlert';
 import getFragmentDefinition from '../../layout-content-page-editor-web/main/utils/getFragmentDefinition';
 import getPageDefinition from '../../layout-content-page-editor-web/main/utils/getPageDefinition';
 import getWidgetDefinition from '../../layout-content-page-editor-web/main/utils/getWidgetDefinition';
-import {ORDER_WORKFLOW_STATUS_CODE} from '../../workspaces/liferay-workspace-marketplace/main/utils/constants';
+import {ORDER_WORKFLOW_STATUS_CODE} from './constants';
 
 type TBrakeFluidUnitsOfMeasure = {
 	firstUnitOfMeasure: TUnitOfMeasure;
@@ -81,7 +81,8 @@ const CHANNEL_PAYMENT_METHOD_NAMES: {[paymentIntegrationKey: string]: string} =
 export async function activateChannelPaymentMethod(
 	apiHelpers: DataApiHelpers,
 	channelId: number,
-	paymentIntegrationKey: string
+	paymentIntegrationKey: string,
+	name = CHANNEL_PAYMENT_METHOD_NAMES[paymentIntegrationKey]
 ) {
 	const company =
 		await apiHelpers.jsonWebServicesCompany.getCompanyByWebId(
@@ -95,8 +96,37 @@ export async function activateChannelPaymentMethod(
 
 	return apiHelpers.jsonWebServicesCommercePaymentMethodGroupRel.addCommercePaymentMethodGroupRel(
 		Number(channelGroup.groupId),
-		CHANNEL_PAYMENT_METHOD_NAMES[paymentIntegrationKey],
+		name,
 		paymentIntegrationKey
+	);
+}
+
+export async function addChannelShippingFixedOption(
+	apiHelpers: DataApiHelpers,
+	channelId: number,
+	commerceShippingFixedOptionName: string,
+	commerceShippingMethodName: string
+) {
+	const company =
+		await apiHelpers.jsonWebServicesCompany.getCompanyByWebId(
+			'liferay.com'
+		);
+
+	const channelGroup = await apiHelpers.jsonWebServicesGroup.getGroupByKey(
+		company.companyId,
+		String(channelId)
+	);
+
+	const commerceShippingMethod =
+		await apiHelpers.jsonWebServicesCommerceShippingMethod.addCommerceShippingMethod(
+			'fixed',
+			Number(channelGroup.groupId),
+			commerceShippingMethodName
+		);
+
+	return apiHelpers.jsonWebServicesCommerceShippingMethod.addCommerceShippingFixedOption(
+		commerceShippingMethod,
+		commerceShippingFixedOptionName
 	);
 }
 
@@ -221,7 +251,9 @@ export async function commerceReturnSetUp(
 	authorized?: number,
 	received?: number,
 	quantity?: number,
-	returnStatus?: string
+	returnStatus?: string,
+	currencyCode?: string,
+	unitOfMeasureKey?: string
 ) {
 	const {
 		account,
@@ -233,7 +265,12 @@ export async function commerceReturnSetUp(
 		payment,
 		site,
 		sku,
-	} = await completedVirtualOrderItemSetUp(apiHelpers, 1);
+	} = await completedVirtualOrderItemSetUp(
+		apiHelpers,
+		1,
+		currencyCode,
+		unitOfMeasureKey
+	);
 
 	amount = amount || 10;
 	authorized = authorized || 1;
@@ -667,13 +704,16 @@ export async function selectCurrentAccount(
 
 export async function completedVirtualOrderItemSetUp(
 	apiHelpers: DataApiHelpers,
-	orderItemQuantity: number
+	orderItemQuantity: number,
+	currencyCode = 'USD',
+	unitOfMeasureKey?: string
 ) {
 	const site = await apiHelpers.headlessAdminSite.postSite({
 		name: getRandomString(),
 	});
 
 	const channel = await apiHelpers.headlessCommerceAdminChannel.postChannel({
+		currencyCode,
 		name: getRandomString(),
 		siteGroupId: site.id,
 	});
@@ -692,6 +732,13 @@ export async function completedVirtualOrderItemSetUp(
 		});
 
 	const sku = productSkus[0];
+
+	if (unitOfMeasureKey) {
+		await apiHelpers.headlessCommerceAdminCatalog.postSkuUnitOfMeasure(
+			sku.id,
+			{key: unitOfMeasureKey, primary: true, rate: 1}
+		);
+	}
 
 	const account = await apiHelpers.headlessAdminUser.postAccount({
 		name: getRandomString(),
@@ -714,10 +761,12 @@ export async function completedVirtualOrderItemSetUp(
 		accountId: account.id,
 		billingAddressId: address.id,
 		channelId: channel.id,
+		currencyCode,
 		orderItems: [
 			{
 				quantity: orderItemQuantity,
 				skuId: sku.id,
+				unitOfMeasureKey,
 			},
 		],
 		shippingAddressId: address.id,

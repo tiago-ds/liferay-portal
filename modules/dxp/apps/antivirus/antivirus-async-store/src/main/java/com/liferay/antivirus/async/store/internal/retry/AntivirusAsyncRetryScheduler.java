@@ -5,7 +5,8 @@
 
 package com.liferay.antivirus.async.store.internal.retry;
 
-import com.liferay.antivirus.async.store.util.AntivirusAsyncUtil;
+import com.liferay.antivirus.async.store.event.AntivirusAsyncEvent;
+import com.liferay.antivirus.async.store.internal.util.AntivirusAsyncUtil;
 import com.liferay.petra.function.UnsafeRunnable;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.portal.kernel.log.Log;
@@ -163,7 +164,9 @@ public class AntivirusAsyncRetryScheduler implements Closeable {
 
 						_messageConsumer.accept(message);
 
-						if (_messages.containsKey(entry.getKey())) {
+						if (message.get("antivirusAsyncEvent") ==
+								AntivirusAsyncEvent.PROCESSING_ERROR) {
+
 							break;
 						}
 					}

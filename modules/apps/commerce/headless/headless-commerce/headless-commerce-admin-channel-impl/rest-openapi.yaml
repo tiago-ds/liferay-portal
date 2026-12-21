@@ -465,8 +465,7 @@ components:
                     minimum: 0
                     type: integer
                 creator:
-                    allOf:
-                        -   $ref: "#/components/schemas/Creator"
+                    $ref: ../../../../headless/headless-delivery/headless-delivery-impl/rest-openapi.yaml#Creator
                     description:
                         User who created the channel. Read only; embedded through the `creator` nested field.
                     readOnly: true
@@ -522,6 +521,11 @@ components:
                     items:
                         type: permission
                     type: array
+                siteExternalReferenceCode:
+                    description:
+                        External reference code of the Liferay site that backs this channel; it takes precedence over `siteGroupId`. An unresolved code fails the request with 404.
+                    example: AB-34098-789-N
+                    type: string
                 siteGroupId:
                     description:
                         Reference to the Liferay site that backs this channel (FK identifier); drives content scoping, theme, and language settings. 0 means the channel has no site; any other value must match an existing site of the instance, or the write is rejected with 400.
@@ -621,68 +625,6 @@ components:
                     description:
                         Name of the site in the request locale; matched by the search query parameter; read only.
                     example: Guest
-                    readOnly: true
-                    type: string
-            type: object
-        Creator:
-            description:
-                User account that created the entity. Properties follow the [creator](https://schema.org/creator) specification; the batch engine uses `externalReferenceCode` and `id` to keep the original creator on import.
-            properties:
-                additionalName:
-                    description:
-                        The user's additional name, which can be used as a middle name. Read only; taken from the user's middle name.
-                    example: Paul
-                    readOnly: true
-                    type: string
-                contentType:
-                    description:
-                        The type of the referenced content. Read only; always UserAccount, because the creator is always a user.
-                    example: UserAccount
-                    readOnly: true
-                    type: string
-                externalReferenceCode:
-                    description:
-                        The user's external reference code. Read only; the batch engine matches the creator by this code on import.
-                    example: AB-34098-789-N
-                    readOnly: true
-                    type: string
-                familyName:
-                    description:
-                        The user's surname (last name).
-                    example: Smith
-                    readOnly: true
-                    type: string
-                givenName:
-                    description:
-                        The user's first name.
-                    example: John
-                    readOnly: true
-                    type: string
-                id:
-                    description:
-                        The user's ID. Read only; the batch engine falls back to this identifier when the external reference code does not match a user on import.
-                    example: 20132
-                    format: int64
-                    readOnly: true
-                    type: integer
-                image:
-                    description:
-                        A relative URL to the user's profile image. Read only; omitted when the user has no portrait.
-                    example: /image/user_portrait?screenName=john.smith
-                    format: uri
-                    readOnly: true
-                    type: string
-                name:
-                    description:
-                        The user's full name.
-                    example: John Smith
-                    readOnly: true
-                    type: string
-                profileURL:
-                    description:
-                        A relative URL to the user's profile. Read only; resolved from the user's personal site.
-                    example: /web/john.smith
-                    format: uri
                     readOnly: true
                     type: string
             type: object
@@ -1045,7 +987,7 @@ components:
             type: object
         ShippingMethod:
             description:
-                Shipping method available on a channel; selectable by customers at checkout. Read-only on this projection; full shipping-method management lives in the Shipment admin API.
+                This is a shipping method available on a channel, which customers can select at checkout. It can be created and updated by external reference code.
             properties:
                 active:
                     description:
@@ -1066,6 +1008,11 @@ components:
                 engineKey:
                     description:
                         Key of the shipping-engine backing this method, registered server-side. The default deployment registers `fixed` (flat-rate per option), `by-weight` (rate from a weight-bracket table), and engines contributed by extensions.
+                    example: AB-34098-789-N
+                    type: string
+                externalReferenceCode:
+                    description:
+                        This is the external reference code of the shipping method. It is unique within the company, and an upsert matches the shipping method by it.
                     example: AB-34098-789-N
                     type: string
                 id:
@@ -1100,6 +1047,11 @@ components:
                         $ref: "#/components/schemas/ShippingOption"
                     readOnly: true
                     type: array
+                trackingURL:
+                    description:
+                        This is the URL where customers can track a shipment sent with this shipping method.
+                    example: https://www.example.com/tracking
+                    type: string
             type: object
         ShippingOption:
             description:
@@ -1158,8 +1110,7 @@ components:
                 Tax classification assigned to products to drive tax calculation at checkout. Readable and writable by external reference code so a vocabulary export can be imported into another environment; the Site Setting admin API remains the full featured management surface.
             properties:
                 creator:
-                    allOf:
-                        -   $ref: "#/components/schemas/Creator"
+                    $ref: ../../../../headless/headless-delivery/headless-delivery-impl/rest-openapi.yaml#Creator
                     description:
                         User who created the tax category. Read only; embedded through the `creator` nested field.
                     readOnly: true
@@ -3566,6 +3517,160 @@ paths:
             summary: Creates or updates a Channel Product Display Page.
             tags:
                 -   ProductDisplayPage
+    /channels/by-externalReferenceCode/{externalReferenceCode}/shipping-methods:
+        get:
+            description:
+                Lists the shipping methods of the channel identified by external reference code, sorted by priority. The page and pageSize parameters paginate the result.
+            parameters:
+                -   $ref: "#/components/parameters/externalReferenceCodePathParam"
+                -   $ref: "#/components/parameters/pageQueryParam"
+                -   $ref: "#/components/parameters/pageSizeQueryParam"
+            responses:
+                200:
+                    content:
+                        application/json:
+                            schema:
+                                items:
+                                    $ref: "#/components/schemas/ShippingMethod"
+                                type: array
+                        application/xml:
+                            schema:
+                                items:
+                                    $ref: "#/components/schemas/ShippingMethod"
+                                type: array
+                    description:
+                        Successful operation
+                401:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        Authentication information is missing or invalid
+                403:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The authenticated user lacks permission for the requested action on this resource.
+                404:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The specified resource was not found
+                500:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        Unexpected error
+            summary: Gets a list of shipping methods for the channel.
+            tags:
+                -   ShippingMethod
+        post:
+            description:
+                Creates or updates a shipping method of the channel identified by external reference code. If a shipping method with the external reference code in the body exists, it is updated, and the engine key is kept. Otherwise a shipping method is created on the channel's site. The channel needs the UPDATE permission. A channel can have one shipping method per engine key.
+            parameters:
+                -   $ref: "#/components/parameters/externalReferenceCodePathParam"
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/ShippingMethod"
+                    application/xml:
+                        schema:
+                            $ref: "#/components/schemas/ShippingMethod"
+                required: true
+            responses:
+                200:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ShippingMethod"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/ShippingMethod"
+                    description:
+                        Successful operation
+                401:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        Authentication information is missing or invalid
+                403:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The authenticated user lacks permission for the requested action on this resource.
+                404:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The specified resource was not found
+                409:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The channel already has a shipping method for the engine key, or another shipping method already uses the external reference code.
+                422:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The request body failed domain validation.
+                500:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        Unexpected error
+            summary: Creates or updates a shipping method for the channel.
+            tags:
+                -   ShippingMethod
     /channels/{channelId}:
         delete:
             description:
@@ -4033,6 +4138,94 @@ paths:
                     description:
                         Unexpected error
             summary: Gets a list of shipping methods for the channel.
+            tags:
+                -   ShippingMethod
+        post:
+            description:
+                Creates or updates a shipping method of the channel identified by ID. If a shipping method with the external reference code in the body exists, it is updated, and the engine key is kept. Otherwise a shipping method is created on the channel's site. The channel needs the UPDATE permission. A channel can have one shipping method per engine key.
+            parameters:
+                -   $ref: "#/components/parameters/channelIdPathParam"
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/ShippingMethod"
+                    application/xml:
+                        schema:
+                            $ref: "#/components/schemas/ShippingMethod"
+                required: true
+            responses:
+                200:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ShippingMethod"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/ShippingMethod"
+                    description:
+                        Successful operation
+                401:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        Authentication information is missing or invalid
+                403:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The authenticated user lacks permission for the requested action on this resource.
+                404:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The specified resource was not found
+                409:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The channel already has a shipping method for the engine key, or another shipping method already uses the external reference code.
+                422:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The request body failed domain validation.
+                500:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        Unexpected error
+            summary: Creates or updates a shipping method for the channel.
             tags:
                 -   ShippingMethod
     /channels/{id}/category-display-pages:
@@ -6055,6 +6248,154 @@ paths:
             summary: Creates or updates a Shipping Fixed Option Term.
             tags:
                 -   ShippingFixedOptionTerm
+    /shipping-methods/by-externalReferenceCode/{externalReferenceCode}:
+        get:
+            description:
+                Retrieves the shipping method identified by external reference code. The channel of the shipping method needs the VIEW permission.
+            parameters:
+                -   $ref: "#/components/parameters/externalReferenceCodePathParam"
+            responses:
+                200:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ShippingMethod"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/ShippingMethod"
+                    description:
+                        Successful operation
+                401:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        Authentication information is missing or invalid
+                403:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The authenticated user lacks permission for the requested action on this resource.
+                404:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The specified resource was not found
+                500:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        Unexpected error
+            summary: Gets a shipping method by external reference code.
+            tags:
+                -   ShippingMethod
+        patch:
+            description:
+                Updates the shipping method identified by external reference code using JSON Merge Patch, so only the supplied fields are modified. The engine key cannot be changed. The channel of the shipping method needs the UPDATE permission.
+            parameters:
+                -   $ref: "#/components/parameters/externalReferenceCodePathParam"
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/ShippingMethod"
+                    application/xml:
+                        schema:
+                            $ref: "#/components/schemas/ShippingMethod"
+                required: true
+            responses:
+                200:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ShippingMethod"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/ShippingMethod"
+                    description:
+                        Successful operation
+                401:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        Authentication information is missing or invalid
+                403:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The authenticated user lacks permission for the requested action on this resource.
+                404:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The specified resource was not found
+                409:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The channel already has a shipping method for the engine key, or another shipping method already uses the external reference code.
+                422:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        The request body failed domain validation.
+                500:
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                        application/xml:
+                            schema:
+                                $ref: "#/components/schemas/Error"
+                    description:
+                        Unexpected error
+            summary: Updates a shipping method by external reference code.
+            tags:
+                -   ShippingMethod
     /tax-categories:
         get:
             description:

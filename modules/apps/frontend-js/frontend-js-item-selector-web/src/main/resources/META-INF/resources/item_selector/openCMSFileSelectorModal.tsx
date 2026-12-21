@@ -20,6 +20,7 @@ import {
 } from '../utils/normalize';
 import {buildDLApiURL, buildSpacesApiURL} from '../utils/searchApiURL';
 import DetachedCMSFilesItemSelectorModal from './DetachedCMSFilesItemSelectorModal';
+import URLSelector, {isValidURL} from './URLSelector';
 import {
 	getCMSItemSelectorFilters,
 	getCMSItemSelectorGroupedFilters,
@@ -201,6 +202,7 @@ const FDS_PROPS: Omit<
 
 function SourceSidebar({
 	activeKey,
+	allowURLSource,
 	onActiveKeyChange,
 	sites,
 }: SourceSidebarProps) {
@@ -211,10 +213,19 @@ function SourceSidebar({
 			label: Liferay.Language.get('spaces'),
 		},
 		...sites.map((site) => ({
-			icon: 'sites',
+			icon: site.kind === 'assetLibrary' ? 'organizations' : 'sites',
 			key: `dm-${site.id}` as ActiveKey,
 			label: site.name,
 		})),
+		...(allowURLSource
+			? [
+					{
+						icon: 'link',
+						key: 'url' as ActiveKey,
+						label: Liferay.Language.get('url'),
+					},
+				]
+			: []),
 	];
 
 	const items = sourceItems.map((source) => ({
@@ -251,6 +262,7 @@ function SourceSidebar({
 
 function CMSFileSelectorModal({
 	allowDragAndDrop,
+	allowURLSource,
 	allowedExtensions,
 	cmsFdsFilters,
 	extensionList,
@@ -261,11 +273,13 @@ function CMSFileSelectorModal({
 	itemTypeLabel,
 	maxFileSize,
 	onSelect,
+	siteScoped,
 }: CMSFileSelectorModalProps) {
 	const [activeKey, setActiveKey] = useState<ActiveKey>(
 		() =>
 			(folderMemoryKey && lastActiveKeyMap.get(folderMemoryKey)) || 'cms'
 	);
+	const [pendingURL, setPendingURL] = useState('');
 	const [sites, setSites] = useState<Site[]>([]);
 
 	const fdsBaseId = useId();
@@ -275,12 +289,12 @@ function CMSFileSelectorModal({
 	const isSidebarEnabled = Liferay.FeatureFlags['LPD-95652'];
 
 	useEffect(() => {
-		if (!isSidebarEnabled) {
+		if (!isSidebarEnabled || !siteScoped) {
 			return;
 		}
 
-		fetchSites().then(setSites);
-	}, [isSidebarEnabled]);
+		fetchSites(groupId).then(setSites);
+	}, [groupId, isSidebarEnabled, siteScoped]);
 
 	useEffect(() => {
 		if (folderMemoryKey) {
@@ -307,13 +321,17 @@ function CMSFileSelectorModal({
 		[activeSiteId, cmsFdsFilters, extensionList]
 	);
 
-	const rootLabel = useMemo(
-		() =>
-			activeSiteId !== null
-				? sites.find((site) => site.id === activeSiteId)?.name
-				: undefined,
-		[activeSiteId, sites]
-	);
+	const rootLabel = useMemo(() => {
+		if (activeKey === 'url') {
+			return Liferay.Language.get('external-url');
+		}
+
+		if (activeSiteId !== null) {
+			return sites.find((site) => site.id === activeSiteId)?.name;
+		}
+
+		return undefined;
+	}, [activeKey, activeSiteId, sites]);
 
 	const {fdsFilters, fdsGroupedFilters} = useMemo(
 		() =>
@@ -331,17 +349,68 @@ function CMSFileSelectorModal({
 	const sidebar = isSidebarEnabled ? (
 		<SourceSidebar
 			activeKey={activeKey}
+			allowURLSource={allowURLSource}
 			onActiveKeyChange={setActiveKey}
 			sites={sites}
 		/>
+	) : undefined;
+
+	const isURLActive = activeKey === 'url';
+
+	const isURLValid = isURLActive && isValidURL(pendingURL);
+
+	const handleURLChange = useCallback((url: string) => {
+		setPendingURL(url);
+	}, []);
+
+	const handleItemsChange = useCallback(
+		(items: Array<CMSFile>) => {
+			if (isURLActive) {
+				const url = new URL(pendingURL.trim()).href;
+
+				onSelect([
+					{
+						description: '',
+						embedded: {
+							file: {
+								link: {href: url},
+								mimeType: '',
+								thumbnailURL: url,
+							},
+							id: 0,
+							title: url,
+						},
+						source: 'url',
+						title: url,
+					},
+				]);
+			}
+			else {
+				onSelect(
+					(items as Array<AnyFileItem>).map((item) =>
+						item.embedded.contentUrl !== undefined
+							? normalizeDLItem(item as DLFile)
+							: (item as CMSFile)
+					)
+				);
+			}
+		},
+		[isURLActive, onSelect, pendingURL]
+	);
+
+	const customBody = isURLActive ? (
+		<URLSelector onURLChange={handleURLChange} url={pendingURL} />
 	) : undefined;
 
 	return (
 		<DetachedCMSFilesItemSelectorModal
 			{...finalConfig}
 			activeKey={activeKey}
+			allowEmptySelection={isURLValid}
 			allowedExtensions={allowedExtensions}
 			buildApiURL={buildApiURL}
+			customBody={customBody}
+			emptySelectionLabel={Liferay.Language.get('image')}
 			fdsProps={{
 				...FDS_PROPS,
 				emptyState: allowDragAndDrop
@@ -370,15 +439,7 @@ function CMSFileSelectorModal({
 			groupId={activeSiteId ?? groupId}
 			itemTypeLabel={itemTypeLabel ?? Liferay.Language.get('files')}
 			maxFileSize={maxFileSize}
-			onItemsChange={(items) =>
-				onSelect(
-					(items as Array<AnyFileItem>).map((item) =>
-						item.embedded.contentUrl !== undefined
-							? normalizeDLItem(item as DLFile)
-							: (item as CMSFile)
-					)
-				)
-			}
+			onItemsChange={handleItemsChange}
 			rootLabel={rootLabel}
 			sidebar={sidebar}
 		/>
@@ -387,6 +448,7 @@ function CMSFileSelectorModal({
 
 export default function openCMSFileSelectorModal({
 	allowDragAndDrop = false,
+	allowURLSource = false,
 	allowedExtensions,
 	config,
 	fdsProps,
@@ -396,8 +458,10 @@ export default function openCMSFileSelectorModal({
 	itemTypeLabel,
 	maxFileSize,
 	onSelect,
+	siteScoped = false,
 }: {
 	allowDragAndDrop?: boolean;
+	allowURLSource?: boolean;
 	allowedExtensions?: string;
 	config?: Partial<CMSFileItemSelectorModalConfig>;
 	fdsProps?: Partial<CMSFileItemSelectorModalProps['fdsProps']>;
@@ -414,6 +478,7 @@ export default function openCMSFileSelectorModal({
 	itemTypeLabel?: string;
 	maxFileSize?: number;
 	onSelect: (items: Array<CMSFile>) => void;
+	siteScoped?: boolean;
 }) {
 	let cmsFdsFilters: string[] = [];
 	let extensionList: string[] = [];
@@ -438,6 +503,7 @@ export default function openCMSFileSelectorModal({
 		CMSFileSelectorModal,
 		{
 			allowDragAndDrop,
+			allowURLSource,
 			allowedExtensions,
 			cmsFdsFilters,
 			extensionList,
@@ -448,6 +514,7 @@ export default function openCMSFileSelectorModal({
 			itemTypeLabel,
 			maxFileSize,
 			onSelect,
+			siteScoped,
 		},
 		document.createElement('div')
 	);

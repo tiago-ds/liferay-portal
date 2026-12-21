@@ -22,6 +22,7 @@ import com.liferay.portal.kernel.json.JSONArray;
 import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.json.JSONUtil;
 import com.liferay.portal.kernel.language.LanguageUtil;
+import com.liferay.portal.kernel.launch.LaunchSetMode;
 import com.liferay.portal.kernel.model.Company;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
@@ -208,7 +209,7 @@ public class DraftLayoutSelectorProductNavigationControlMenuEntryTest {
 			_layoutUtilityPageEntryLocalService.addLayoutUtilityPageEntry(
 				null, TestPropsValues.getUserId(), _group.getGroupId(), 0, 0,
 				true, RandomTestUtil.randomString(),
-				RandomTestUtil.randomString(), null,
+				RandomTestUtil.randomString(), null, null,
 				ServiceContextTestUtil.getServiceContext(
 					_group.getGroupId(), TestPropsValues.getUserId()));
 
@@ -270,9 +271,9 @@ public class DraftLayoutSelectorProductNavigationControlMenuEntryTest {
 			backURL, "redirect", redirect);
 
 		if (layout.getLaunchSetId() > 0) {
-			return HttpComponentsUtil.addParameters(
-				editURL, "editLaunchSetId", layout.getLaunchSetId(), "p_l_mode",
-				Constants.EDIT);
+			editURL = HttpComponentsUtil.addParameters(
+				editURL, "p_launch_set_id", layout.getLaunchSetId(),
+				"p_launch_set_mode", LaunchSetMode.EDIT.getValue());
 		}
 
 		return HttpComponentsUtil.addParameters(

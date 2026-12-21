@@ -7,10 +7,10 @@ package com.liferay.object.service.impl;
 
 import com.liferay.dynamic.data.mapping.expression.CreateExpressionRequest;
 import com.liferay.dynamic.data.mapping.expression.DDMExpressionFactory;
+import com.liferay.notification.constants.NotificationActionKeys;
 import com.liferay.notification.constants.NotificationConstants;
 import com.liferay.notification.model.NotificationTemplate;
 import com.liferay.notification.service.NotificationTemplateLocalService;
-import com.liferay.object.action.executor.ObjectActionExecutor;
 import com.liferay.object.action.executor.ObjectActionExecutorRegistry;
 import com.liferay.object.constants.ObjectActionConstants;
 import com.liferay.object.constants.ObjectActionExecutorConstants;
@@ -29,13 +29,12 @@ import com.liferay.object.exception.ObjectActionParametersException;
 import com.liferay.object.exception.ObjectActionSystemException;
 import com.liferay.object.exception.ObjectActionTriggerKeyException;
 import com.liferay.object.internal.action.trigger.util.ObjectActionTriggerUtil;
+import com.liferay.object.internal.action.util.ObjectActionExecutorUtil;
 import com.liferay.object.internal.definition.security.permission.resource.util.ObjectDefinitionResourcePermissionUtil;
 import com.liferay.object.model.ObjectAction;
 import com.liferay.object.model.ObjectDefinition;
 import com.liferay.object.model.ObjectField;
 import com.liferay.object.model.ObjectFolder;
-import com.liferay.object.scope.CompanyScoped;
-import com.liferay.object.scope.ObjectDefinitionScoped;
 import com.liferay.object.scripting.exception.ObjectScriptingException;
 import com.liferay.object.scripting.validator.ObjectScriptingValidator;
 import com.liferay.object.service.ObjectDefinitionLocalServiceUtil;
@@ -62,7 +61,9 @@ import com.liferay.portal.kernel.model.SystemEventConstants;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.search.Indexable;
 import com.liferay.portal.kernel.search.IndexableType;
+import com.liferay.portal.kernel.security.permission.PermissionCheckerFactory;
 import com.liferay.portal.kernel.security.permission.ResourceActions;
+import com.liferay.portal.kernel.security.permission.resource.PortletResourcePermission;
 import com.liferay.portal.kernel.service.ExceptionRetryAcceptor;
 import com.liferay.portal.kernel.service.PortletLocalService;
 import com.liferay.portal.kernel.service.UserLocalService;
@@ -247,12 +248,9 @@ public class ObjectActionLocalServiceImpl
 				objectDefinition.getObjectDefinitionId(), entry.getKey());
 
 			if (objectAction != null) {
-				if (!objectDefinition.isEnableObjectEntrySubscription()) {
-					objectActionLocalService.updateActive(objectAction, false);
-				}
-				else {
-					objectActionLocalService.updateActive(objectAction, true);
-				}
+				objectActionLocalService.updateActive(
+					objectAction,
+					objectDefinition.isEnableObjectEntrySubscription());
 			}
 			else if (objectDefinition.isEnableObjectEntrySubscription()) {
 				String notificationTemplateExternalReferenceCode =
@@ -752,41 +750,10 @@ public class ObjectActionLocalServiceImpl
 				"Groovy script based object actions are not allowed");
 		}
 
-		ObjectActionExecutor objectActionExecutor =
+		ObjectActionExecutorUtil.validateObjectActionExecutor(
 			_objectActionExecutorRegistry.getObjectActionExecutor(
-				objectDefinition.getCompanyId(), objectActionExecutorKey);
-
-		if (objectActionExecutor instanceof CompanyScoped) {
-			CompanyScoped objectActionExecutorCompanyScoped =
-				(CompanyScoped)objectActionExecutor;
-
-			if (!objectActionExecutorCompanyScoped.isAllowedCompany(
-					objectDefinition.getCompanyId())) {
-
-				throw new ObjectActionExecutorKeyException(
-					StringBundler.concat(
-						"The object action executor key ",
-						objectActionExecutor.getKey(),
-						" is not allowed for company ",
-						objectDefinition.getCompanyId()));
-			}
-		}
-
-		if (objectActionExecutor instanceof ObjectDefinitionScoped) {
-			ObjectDefinitionScoped objectActionExecutorObjectDefinitionScoped =
-				(ObjectDefinitionScoped)objectActionExecutor;
-
-			if (!objectActionExecutorObjectDefinitionScoped.
-					isAllowedObjectDefinition(objectDefinition.getName())) {
-
-				throw new ObjectActionExecutorKeyException(
-					StringBundler.concat(
-						"The object action executor key ",
-						objectActionExecutor.getKey(),
-						" is not allowed for object definition ",
-						objectDefinition.getName()));
-			}
-		}
+				objectDefinition.getCompanyId(), objectActionExecutorKey),
+			objectDefinition);
 	}
 
 	private void _validateObjectActionTriggerKey(
@@ -989,11 +956,20 @@ public class ObjectActionLocalServiceImpl
 					parametersUnicodeProperties.remove("type"));
 
 				if ((existingNotificationTemplate == null) && (type != null)) {
+					User user = _userLocalService.getUser(userId);
+
+					if (!_portletResourcePermission.contains(
+							_permissionCheckerFactory.create(user), null,
+							NotificationActionKeys.ADD_NOTIFICATION_TEMPLATE)) {
+
+						user = _userLocalService.getGuestUser(companyId);
+					}
+
 					existingNotificationTemplate =
 						_notificationTemplateLocalService.
 							addNotificationTemplate(
 								notificationTemplateExternalReferenceCode,
-								userId, type);
+								user.getUserId(), type);
 				}
 
 				if (existingNotificationTemplate != null) {
@@ -1140,8 +1116,7 @@ public class ObjectActionLocalServiceImpl
 			if (!objectField.isRequired() ||
 				Validator.isNotNull(
 					predefinedValuesMap.get(objectField.getName())) ||
-				StringUtil.equals(
-					objectField.getBusinessType(),
+				objectField.compareBusinessType(
 					ObjectFieldConstants.BUSINESS_TYPE_RELATIONSHIP)) {
 
 				continue;
@@ -1191,7 +1166,15 @@ public class ObjectActionLocalServiceImpl
 	private ObjectScriptingValidator _objectScriptingValidator;
 
 	@Reference
+	private PermissionCheckerFactory _permissionCheckerFactory;
+
+	@Reference
 	private PortletLocalService _portletLocalService;
+
+	@Reference(
+		target = "(resource.name=" + NotificationConstants.RESOURCE_NAME_NOTIFICATION_TEMPLATE + ")"
+	)
+	private PortletResourcePermission _portletResourcePermission;
 
 	@Reference
 	private ResourceActions _resourceActions;

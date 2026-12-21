@@ -41,7 +41,7 @@ import org.osgi.service.component.annotations.Reference;
 public class SearchResultsPortletSharedSearchContributor
 	implements PortletSharedSearchContributor {
 
-	public static final int RESULT_COUNT_ACCURACY_LIMIT = 10000;
+	public static final int FACET_SAMPLE_SIZE = 1000;
 
 	@Override
 	public void contribute(
@@ -126,33 +126,23 @@ public class SearchResultsPortletSharedSearchContributor
 				_getSearchResultsPortletInstanceConfiguration(
 					portletSharedSearchSettings);
 
-		int maximumSearchDepth = Integer.MAX_VALUE;
-		int resultCountAccuracyLimit = RESULT_COUNT_ACCURACY_LIMIT;
+		int maximumSearchDepth = Math.min(
+			GetterUtil.getInteger(
+				searchContext.getAttribute(_ATTRIBUTE_KEY_MAXIMUM_SEARCH_DEPTH),
+				Integer.MAX_VALUE),
+			searchResultsPortletInstanceConfiguration.maximumSearchDepth());
 
-		if (FeatureFlagManagerUtil.isEnabled(
-				searchContext.getCompanyId(), "LPD-64988")) {
+		SearchEngineInformation searchEngineInformation =
+			_searchEngineInformationSnapshot.get();
 
+		if (searchEngineInformation != null) {
 			maximumSearchDepth = Math.min(
-				GetterUtil.getInteger(
-					searchContext.getAttribute(
-						_ATTRIBUTE_KEY_MAXIMUM_SEARCH_DEPTH),
-					Integer.MAX_VALUE),
-				searchResultsPortletInstanceConfiguration.maximumSearchDepth());
-
-			SearchEngineInformation searchEngineInformation =
-				_searchEngineInformationSnapshot.get();
-
-			if (searchEngineInformation != null) {
-				maximumSearchDepth = Math.min(
-					maximumSearchDepth,
-					searchEngineInformation.getIndexMaxResultWindow());
-			}
-
-			resultCountAccuracyLimit = maximumSearchDepth;
-
-			searchContext.setAttribute(
-				_ATTRIBUTE_KEY_MAXIMUM_SEARCH_DEPTH, maximumSearchDepth);
+				maximumSearchDepth,
+				searchEngineInformation.getIndexMaxResultWindow());
 		}
+
+		searchContext.setAttribute(
+			_ATTRIBUTE_KEY_MAXIMUM_SEARCH_DEPTH, maximumSearchDepth);
 
 		if (FeatureFlagManagerUtil.isEnabled(
 				searchContext.getCompanyId(), "LPD-98858") &&
@@ -165,9 +155,9 @@ public class SearchResultsPortletSharedSearchContributor
 				Boolean.TRUE);
 
 			searchRequestBuilder.facetSampleSize(
-				resultCountAccuracyLimit
+				FACET_SAMPLE_SIZE
 			).trackTotalHitsLimit(
-				resultCountAccuracyLimit
+				maximumSearchDepth
 			);
 		}
 

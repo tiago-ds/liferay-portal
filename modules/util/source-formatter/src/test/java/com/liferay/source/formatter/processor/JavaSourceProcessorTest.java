@@ -25,6 +25,18 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	}
 
 	@Test
+	public void testAppendReplacement() throws Exception {
+		test(
+			SourceProcessorTestParameters.create(
+				"AppendReplacement.testjava"
+			).addExpectedMessage(
+				"Use Matcher.replaceAll(Function) instead of the " +
+					"appendReplacement loop",
+				30
+			));
+	}
+
+	@Test
 	public void testAssertUsage() throws Exception {
 		test(
 			"AssertUsage.testjava",
@@ -66,6 +78,46 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 			"@Reference variable \"_testField\" should be protected instead " +
 				"of private in a class without @Component",
 			19);
+	}
+
+	@Test
+	public void testBlankPropertyToString() throws Exception {
+		test(
+			SourceProcessorTestParameters.create(
+				"BlankPropertyToString.testjava"
+			).addExpectedMessage(
+				"Use StringUtil.merge instead of ListUtil.toString with a " +
+					"blank property",
+				22
+			).addExpectedMessage(
+				"Use StringUtil.merge instead of ListUtil.toString with a " +
+					"blank property",
+				26
+			).addExpectedMessage(
+				"Use StringUtil.merge instead of ListUtil.toString with a " +
+					"blank property",
+				30
+			).addExpectedMessage(
+				"Use StringUtil.merge instead of ArrayUtil.toString with a " +
+					"blank property",
+				35
+			).addExpectedMessage(
+				"Use StringUtil.merge instead of ListUtil.toString with a " +
+					"blank property",
+				39
+			).addExpectedMessage(
+				"Use StringUtil.merge instead of ListUtil.toString with a " +
+					"blank property",
+				45
+			).addExpectedMessage(
+				"Use StringUtil.merge instead of ListUtil.toString with a " +
+					"blank property",
+				80
+			).addExpectedMessage(
+				"Use StringUtil.merge instead of ListUtil.toString with a " +
+					"blank property",
+				86
+			));
 	}
 
 	@Test
@@ -195,6 +247,39 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 				"Move the assertion on \"actions.keySet()\" at line \"215\" " +
 					"after line \"217\", where the elements are last used",
 				215
+			));
+	}
+
+	@Test
+	public void testCollectionsReverseCall() throws Exception {
+		test(
+			SourceProcessorTestParameters.create(
+				"CollectionsReverseCall.testjava"
+			).addExpectedMessage(
+				"Iterate over \"reversedNames.reversed()\" instead of " +
+					"reversing \"reversedNames\" in place",
+				20
+			).addExpectedMessage(
+				"Iterate over \"reversedNames.reversed()\" instead of " +
+					"reversing \"reversedNames\" in place",
+				39
+			).addExpectedMessage(
+				"Iterate over \"_names.reversed()\" instead of reversing " +
+					"\"_names\" in place",
+				84
+			).addExpectedMessage(
+				"Iterate over \"names.reversed()\" instead of reversing " +
+					"\"names\" in place",
+				140
+			).addExpectedMessage(
+				"Iterate over \"names.reversed()\" instead of reversing " +
+					"\"names\" in place",
+				149
+			).addExpectedMessage(
+				"Iterate over \"reversedNamesWithoutDuplicateOrBlankValues" +
+					"List.reversed()\" instead of reversing \"reversedNames" +
+						"WithoutDuplicateOrBlankValuesList\" in place",
+				163
 			));
 	}
 
@@ -827,6 +912,24 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	}
 
 	@Test
+	public void testListLastElement() throws Exception {
+		test(
+			SourceProcessorTestParameters.create(
+				"ListLastElement.testjava"
+			).addExpectedMessage(
+				"Use \"names.getLast()\" instead", 21
+			).addExpectedMessage(
+				"Use \"parts.getLast()\" instead", 44
+			).addExpectedMessage(
+				"Use \"_names.removeLast()\" instead", 52
+			).addExpectedMessage(
+				"Use \"_names.removeLast()\" instead", 54
+			).addExpectedMessage(
+				"Use \"names.getLast()\" instead", 82
+			));
+	}
+
+	@Test
 	public void testListUtilUsages() throws Exception {
 		test(
 			"ListUtilUsages.testjava",
@@ -1160,6 +1263,11 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	}
 
 	@Test
+	public void testPanelAppPortletId() throws Exception {
+		test("PanelAppPortletId.testjava");
+	}
+
+	@Test
 	public void testPatternMatchingForSwitch() throws Exception {
 		test(
 			SourceProcessorTestParameters.create(
@@ -1441,6 +1549,11 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	}
 
 	@Test
+	public void testScreenNavigationEntryKey() throws Exception {
+		test("ScreenNavigationEntryKey.testjava");
+	}
+
+	@Test
 	public void testSealedModifierUsage() throws Exception {
 		test(
 			"SealedModifierUsage.testjava",
@@ -1584,10 +1697,10 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 	}
 
 	@Test
-	public void testTestClassGetterSetterCallOrder() throws Exception {
+	public void testTestClassGetterSetterCallsOrder() throws Exception {
 		test(
 			SourceProcessorTestParameters.create(
-				"TestClassGetterSetterCallOrderTest.testjava"
+				"TestClassGetterSetterCallsOrderTest.testjava"
 			).addExpectedMessage(
 				"Move the call to \"themeDisplay.getPortletDisplay\" at line " +
 					"\"29\" before the setter calls starting at line \"26\"",
@@ -1602,6 +1715,39 @@ public class JavaSourceProcessorTest extends BaseSourceProcessorTestCase {
 					"line \"84\" before the setter calls starting at line " +
 						"\"80\"",
 				84
+			));
+	}
+
+	@Test
+	public void testTestClassMockRequestAddSetCallsOrder() throws Exception {
+		test(
+			SourceProcessorTestParameters.create(
+				"TestClassMockRequestAddSetCallsOrderTest.testjava"
+			).addExpectedMessage(
+				"Move the call to \"mockLiferayPortletActionRequest." +
+					"addParameter\" at line \"34\" after the definition of " +
+						"\"mockLiferayPortletActionRequest\" at line \"24\"",
+				34
+			).addExpectedMessage(
+				"Move the call to \"mockHttpServletRequest.addParameter\" at " +
+					"line \"46\" before the setter calls starting at line " +
+						"\"42\"",
+				46
+			).addExpectedMessage(
+				"Move the call to \"mockHttpServletRequest.addParameter\" at " +
+					"line \"91\" before the setter calls starting at line " +
+						"\"90\"",
+				91
+			).addExpectedMessage(
+				"Move the call to \"mockLiferayPortletActionRequest." +
+					"addParameter\" at line \"113\" before the setter calls " +
+						"starting at line \"110\"",
+				113
+			).addExpectedMessage(
+				"Move the call to \"mockHttpServletRequest.addParameter\" at " +
+					"line \"147\" before the setter calls starting at line " +
+						"\"146\"",
+				147
 			));
 	}
 

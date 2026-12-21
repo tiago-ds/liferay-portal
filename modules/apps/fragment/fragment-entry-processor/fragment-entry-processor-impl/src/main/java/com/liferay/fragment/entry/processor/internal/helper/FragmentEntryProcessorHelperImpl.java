@@ -86,13 +86,13 @@ import java.time.format.FormatStyle;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -219,42 +219,6 @@ public class FragmentEntryProcessorHelperImpl
 				jsonObject.getString("externalReferenceCode"),
 				jsonObject.getString("scopeExternalReferenceCode")),
 			groupId);
-	}
-
-	@Override
-	public long getFileEntryId(
-		long classNameId, long classPK, String fieldName, Locale locale) {
-
-		if ((classNameId == 0) || Validator.isNull(fieldName)) {
-			return 0;
-		}
-
-		String className = _portal.fetchClassName(classNameId);
-		InfoItemIdentifier infoItemIdentifier = new ClassPKInfoItemIdentifier(
-			classPK);
-
-		InfoItemObjectProvider<Object> infoItemObjectProvider =
-			_infoItemServiceRegistry.getFirstInfoItemService(
-				InfoItemObjectProvider.class, className,
-				infoItemIdentifier.getInfoItemServiceFilter());
-
-		if (infoItemObjectProvider == null) {
-			return 0;
-		}
-
-		try {
-			return _getFileEntryId(
-				className,
-				infoItemObjectProvider.getInfoItem(infoItemIdentifier),
-				fieldName, 0, locale);
-		}
-		catch (NoSuchInfoItemException noSuchInfoItemException) {
-			if (_log.isDebugEnabled()) {
-				_log.debug(noSuchInfoItemException);
-			}
-		}
-
-		return 0;
 	}
 
 	@Override
@@ -1241,9 +1205,10 @@ public class FragmentEntryProcessorHelperImpl
 	private static final Log _log = LogFactoryUtil.getLog(
 		FragmentEntryProcessorHelperImpl.class);
 
-	private static final Map<Locale, String> _defaultPatterns = new HashMap<>();
+	private static final Map<Locale, String> _defaultPatterns =
+		new ConcurrentHashMap<>();
 	private static final Map<Locale, String> _shortTimeStylePatterns =
-		new HashMap<>();
+		new ConcurrentHashMap<>();
 
 	@Reference
 	private DLFileEntryLocalService _dlFileEntryLocalService;

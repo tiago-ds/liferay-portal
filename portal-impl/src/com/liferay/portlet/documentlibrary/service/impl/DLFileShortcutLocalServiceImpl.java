@@ -112,14 +112,14 @@ public class DLFileShortcutLocalServiceImpl
 
 		FileEntry fileEntry = _dlAppLocalService.getFileEntry(toFileEntryId);
 
-		copyAssetTags(fileEntry, serviceContext);
-
 		updateAsset(
 			userId, fileShortcut,
 			_assetCategoryLocalService.getCategoryIds(
 				DLFileEntryConstants.getClassName(),
 				fileEntry.getFileEntryId()),
-			serviceContext.getAssetTagNames());
+			_assetTagLocalService.getTagNames(
+				DLFileEntryConstants.getClassName(),
+				fileEntry.getFileEntryId()));
 
 		return fileShortcut;
 	}
@@ -204,15 +204,6 @@ public class DLFileShortcutLocalServiceImpl
 	}
 
 	@Override
-	public void deleteFileShortcut(String externalReferenceCode, long groupId)
-		throws PortalException {
-
-		dlFileShortcutLocalService.deleteFileShortcut(
-			dlFileShortcutPersistence.findByERC_G(
-				externalReferenceCode, groupId));
-	}
-
-	@Override
 	public void deleteFileShortcuts(long toFileEntryId) throws PortalException {
 		List<DLFileShortcut> fileShortcuts =
 			dlFileShortcutPersistence.findByToFileEntryId(toFileEntryId);
@@ -220,13 +211,6 @@ public class DLFileShortcutLocalServiceImpl
 		for (DLFileShortcut fileShortcut : fileShortcuts) {
 			dlFileShortcutLocalService.deleteFileShortcut(fileShortcut);
 		}
-	}
-
-	@Override
-	public void deleteFileShortcuts(long groupId, long folderId)
-		throws PortalException {
-
-		deleteFileShortcuts(groupId, folderId, true);
 	}
 
 	@Override
@@ -304,11 +288,6 @@ public class DLFileShortcutLocalServiceImpl
 	@Override
 	public List<DLFileShortcut> getFileShortcuts(long groupId, long folderId) {
 		return dlFileShortcutPersistence.findByG_F(groupId, folderId);
-	}
-
-	@Override
-	public List<DLFileShortcut> getGroupFileShortcuts(long groupId) {
-		return dlFileShortcutPersistence.findByGroupId(groupId);
 	}
 
 	@Override
@@ -412,14 +391,14 @@ public class DLFileShortcutLocalServiceImpl
 
 		FileEntry fileEntry = _dlAppLocalService.getFileEntry(toFileEntryId);
 
-		copyAssetTags(fileEntry, serviceContext);
-
 		updateAsset(
 			userId, fileShortcut,
 			_assetCategoryLocalService.getCategoryIds(
 				DLFileEntryConstants.getClassName(),
 				fileEntry.getFileEntryId()),
-			serviceContext.getAssetTagNames());
+			_assetTagLocalService.getTagNames(
+				DLFileEntryConstants.getClassName(),
+				fileEntry.getFileEntryId()));
 
 		return fileShortcut;
 	}
@@ -467,20 +446,6 @@ public class DLFileShortcutLocalServiceImpl
 		fileShortcut.setStatusDate(serviceContext.getModifiedDate(null));
 
 		return dlFileShortcutPersistence.update(fileShortcut);
-	}
-
-	protected void copyAssetTags(
-			FileEntry fileEntry, ServiceContext serviceContext)
-		throws PortalException {
-
-		String[] assetTagNames = _assetTagLocalService.getTagNames(
-			DLFileEntryConstants.getClassName(), fileEntry.getFileEntryId());
-
-		_assetTagLocalService.checkTags(
-			serviceContext.getUserId(), serviceContext.getScopeGroupId(),
-			assetTagNames);
-
-		serviceContext.setAssetTagNames(assetTagNames);
 	}
 
 	protected long getFolderId(long companyId, long folderId) {

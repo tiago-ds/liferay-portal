@@ -540,6 +540,7 @@ public class SiteResourceTest extends BaseSiteResourceTestCase {
 		List<Site> originalItems = (List<Site>)sitesPage.getItems();
 
 		_depotEntry = _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			Collections.singletonMap(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()),
 			null, DepotConstants.TYPE_ASSET_LIBRARY,
@@ -1376,6 +1377,15 @@ public class SiteResourceTest extends BaseSiteResourceTestCase {
 		randomSite.setExternalReferenceCode(
 			postSite.getExternalReferenceCode());
 
+		Map<String, String> randomSiteTypeSettings =
+			randomSite.getTypeSettings();
+
+		randomSiteTypeSettings.put(
+			RandomTestUtil.randomString(),
+			StringBundler.concat(
+				RandomTestUtil.randomString(), "\ndefaultSiteRoleIds=",
+				RandomTestUtil.randomLong()));
+
 		siteResource.putSite(randomSite);
 
 		group = _groupLocalService.fetchGroupByExternalReferenceCode(
@@ -1383,9 +1393,7 @@ public class SiteResourceTest extends BaseSiteResourceTestCase {
 			TestPropsValues.getCompanyId());
 
 		UnicodeProperties putSiteUnicodeProperties =
-			UnicodePropertiesBuilder.fastLoad(
-				group.getTypeSettings()
-			).build();
+			group.getTypeSettingsProperties();
 
 		Assert.assertEquals(
 			unicodeProperties.get(GooglePlacesWebKeys.GOOGLE_PLACES_API_KEY),
@@ -1400,9 +1408,6 @@ public class SiteResourceTest extends BaseSiteResourceTestCase {
 		Assert.assertEquals(
 			unicodeProperties.get("googleMapsAPIKey"),
 			putSiteUnicodeProperties.get("googleMapsAPIKey"));
-
-		Map<String, String> randomSiteTypeSettings =
-			randomSite.getTypeSettings();
 
 		for (Map.Entry<String, String> randomSiteTypeSetting :
 				randomSiteTypeSettings.entrySet()) {

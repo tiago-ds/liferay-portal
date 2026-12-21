@@ -5,17 +5,21 @@
 
 package com.liferay.headless.admin.configuration.internal.resource.v1_0;
 
+import com.liferay.configuration.admin.constants.ConfigurationAdminPortletKeys;
 import com.liferay.configuration.admin.display.ConfigurationScreen;
 import com.liferay.configuration.admin.exportimport.ConfigurationExportImportProcessor;
 import com.liferay.configuration.admin.util.ConfigurationFilterStringUtil;
+import com.liferay.exportimport.constants.ExportImportConstants;
+import com.liferay.exportimport.kernel.lar.PortletDataContext;
+import com.liferay.exportimport.vulcan.batch.engine.ExportImportVulcanBatchEngineTaskItemDelegate;
 import com.liferay.headless.admin.configuration.dto.v1_0.SiteConfiguration;
 import com.liferay.headless.admin.configuration.internal.util.ConfigurationScreenUtil;
 import com.liferay.headless.admin.configuration.internal.util.ConfigurationUtil;
 import com.liferay.headless.admin.configuration.resource.v1_0.SiteConfigurationResource;
 import com.liferay.osgi.service.tracker.collections.map.ServiceTrackerMap;
 import com.liferay.petra.string.StringBundler;
-import com.liferay.petra.string.StringPool;
 import com.liferay.portal.configuration.metatype.annotations.ExtendedObjectClassDefinition;
+import com.liferay.portal.kernel.feature.flag.FeatureFlagManagerUtil;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.model.Group;
@@ -29,6 +33,7 @@ import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.HashMapDictionaryBuilder;
 import com.liferay.portal.kernel.util.ListUtil;
+import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.vulcan.pagination.Page;
 import com.liferay.portal.vulcan.pagination.Pagination;
 
@@ -57,10 +62,73 @@ import org.osgi.service.component.annotations.ServiceScope;
  */
 @Component(
 	properties = "OSGI-INF/liferay/rest/v1_0/site-configuration.properties",
+	property = "export.import.vulcan.batch.engine.task.item.delegate=true",
 	scope = ServiceScope.PROTOTYPE, service = SiteConfigurationResource.class
 )
 public class SiteConfigurationResourceImpl
-	extends BaseSiteConfigurationResourceImpl {
+	extends BaseSiteConfigurationResourceImpl
+	implements ExportImportVulcanBatchEngineTaskItemDelegate
+		<SiteConfiguration> {
+
+	@Override
+	public ExportImportDescriptor getExportImportDescriptor() {
+		return new ExportImportDescriptor() {
+
+			@Override
+			public String getKey() {
+				return SiteConfigurationResourceImpl.class.getName();
+			}
+
+			@Override
+			public String getLabelLanguageKey() {
+				return "site-settings";
+			}
+
+			@Override
+			public Class<?> getModelClass() {
+				return null;
+			}
+
+			@Override
+			public String getModelClassName() {
+				return SiteConfiguration.class.getName();
+			}
+
+			@Override
+			public String getPortletId() {
+				return ConfigurationAdminPortletKeys.SITE_SETTINGS;
+			}
+
+			@Override
+			public Scope getScope() {
+				return Scope.SITE;
+			}
+
+			@Override
+			public String getSectionKey() {
+				return ExportImportConstants.SECTION_KEY_CONFIGURATION;
+			}
+
+			@Override
+			public boolean isActive(PortletDataContext portletDataContext) {
+				PermissionChecker permissionChecker =
+					PermissionThreadLocal.getPermissionChecker();
+
+				if (FeatureFlagManagerUtil.isEnabled(
+						portletDataContext.getCompanyId(), "LPD-65399") &&
+					(permissionChecker.isCompanyAdmin() ||
+					 permissionChecker.isGroupAdmin(
+						 portletDataContext.getGroupId()) ||
+					 permissionChecker.isOmniadmin())) {
+
+					return true;
+				}
+
+				return false;
+			}
+
+		};
+	}
 
 	@Override
 	public SiteConfiguration getSiteSiteConfiguration(
@@ -298,16 +366,16 @@ public class SiteConfigurationResourceImpl
 				StringBundler.concat(
 					siteConfigurationExternalReferenceCode,
 					" is a factory configuration. Specify one of these PIDs: ",
-					ListUtil.toString(pids, StringPool.BLANK, StringPool.COMMA),
-					"."));
+					StringUtil.merge(pids), "."));
 		}
 
 		return _toSiteConfiguration(configurations[0]);
 	}
 
 	private SiteConfiguration _putConfigurationScreenSiteConfiguration(
-		SiteConfiguration siteConfiguration,
-		ConfigurationScreen configurationScreen, long groupId) {
+			SiteConfiguration siteConfiguration,
+			ConfigurationScreen configurationScreen, long groupId)
+		throws Exception {
 
 		try {
 			ConfigurationScreenUtil.importProperties(
@@ -318,6 +386,9 @@ public class SiteConfigurationResourceImpl
 				ExtendedObjectClassDefinition.Scope.GROUP, groupId);
 
 			return _toSiteConfiguration(configurationScreen, groupId);
+		}
+		catch (PrincipalException principalException) {
+			throw principalException;
 		}
 		catch (UnsupportedOperationException unsupportedOperationException) {
 			throw new ServerErrorException(

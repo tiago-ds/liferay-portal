@@ -824,8 +824,13 @@ public class FragmentEntryProcessorHelperTest {
 		Assert.assertEquals(
 			fileEntry.getFileEntryId(),
 			_fragmentEntryProcessorHelper.getFileEntryId(
-				_portal.getClassNameId(FileEntry.class.getName()),
-				fileEntry.getFileEntryId(), "fileURL",
+				"fileURL", _group.getGroupId(),
+				JSONUtil.put(
+					"classNameId",
+					_portal.getClassNameId(FileEntry.class.getName())
+				).put(
+					"classPK", fileEntry.getFileEntryId()
+				),
 				LocaleUtil.getSiteDefault()));
 	}
 
@@ -841,8 +846,13 @@ public class FragmentEntryProcessorHelperTest {
 		Assert.assertEquals(
 			fileEntry.getFileEntryId(),
 			_fragmentEntryProcessorHelper.getFileEntryId(
-				_portal.getClassNameId(JournalArticle.class.getName()),
-				journalArticle.getResourcePrimKey(), fieldId,
+				fieldId, _group.getGroupId(),
+				JSONUtil.put(
+					"classNameId",
+					_portal.getClassNameId(JournalArticle.class.getName())
+				).put(
+					"classPK", journalArticle.getResourcePrimKey()
+				),
 				LocaleUtil.getSiteDefault()));
 	}
 
@@ -945,6 +955,7 @@ public class FragmentEntryProcessorHelperTest {
 				_group.getGroupId(), TestPropsValues.getUserId());
 
 		DepotEntry depotEntry1 = _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			HashMapBuilder.put(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()
 			).build(),
@@ -987,6 +998,7 @@ public class FragmentEntryProcessorHelperTest {
 				objectEntry1));
 
 		DepotEntry depotEntry2 = _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			HashMapBuilder.put(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()
 			).build(),

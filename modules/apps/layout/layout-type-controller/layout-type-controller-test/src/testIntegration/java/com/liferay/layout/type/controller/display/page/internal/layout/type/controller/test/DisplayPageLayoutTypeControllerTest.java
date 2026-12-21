@@ -8,7 +8,6 @@ package com.liferay.layout.type.controller.display.page.internal.layout.type.con
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
 import com.liferay.asset.kernel.model.AssetCategory;
 import com.liferay.asset.kernel.model.AssetVocabulary;
-import com.liferay.asset.kernel.service.AssetCategoryLocalService;
 import com.liferay.asset.kernel.service.AssetVocabularyLocalService;
 import com.liferay.asset.test.util.AssetTestUtil;
 import com.liferay.fragment.constants.FragmentConstants;
@@ -270,9 +269,9 @@ public class DisplayPageLayoutTypeControllerTest {
 				WorkflowConstants.STATUS_DRAFT,
 				ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
 
-		layout = _layoutLocalService.updateMasterLayoutPageTemplateEntryERC(
+		layout = _layoutLocalService.updateMasterLayoutPageTemplateEntry(
 			layout.getGroupId(), layout.isPrivateLayout(), layout.getLayoutId(),
-			masterLayoutPageTemplateEntry.getExternalReferenceCode());
+			masterLayoutPageTemplateEntry.getExternalReferenceCode(), null);
 
 		mockHttpServletRequest = _getMockHttpServletRequest(
 			layout, TestPropsValues.getUser());
@@ -924,9 +923,6 @@ public class DisplayPageLayoutTypeControllerTest {
 		"com.liferay.login.web.internal.configuration.AuthLoginConfiguration";
 
 	private AssetCategory _assetCategory;
-
-	@Inject
-	private AssetCategoryLocalService _assetCategoryLocalService;
 
 	@Inject
 	private AssetVocabularyLocalService _assetVocabularyLocalService;

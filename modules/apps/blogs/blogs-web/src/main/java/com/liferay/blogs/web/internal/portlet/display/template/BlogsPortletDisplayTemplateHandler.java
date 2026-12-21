@@ -10,6 +10,7 @@ import com.liferay.blogs.constants.BlogsPortletKeys;
 import com.liferay.blogs.model.BlogsEntry;
 import com.liferay.blogs.service.BlogsEntryLocalService;
 import com.liferay.blogs.service.BlogsEntryService;
+import com.liferay.blogs.web.internal.comment.BlogsCommentManager;
 import com.liferay.blogs.web.internal.security.permission.resource.BlogsEntryPermission;
 import com.liferay.blogs.web.internal.util.BlogsEntryAssetEntryUtil;
 import com.liferay.blogs.web.internal.util.BlogsEntryUtil;
@@ -17,6 +18,7 @@ import com.liferay.portal.configuration.metatype.bnd.util.ConfigurableUtil;
 import com.liferay.portal.kernel.comment.CommentManager;
 import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.model.Release;
+import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.template.TemplateHandler;
 import com.liferay.portal.kernel.template.TemplateVariableGroup;
 import com.liferay.portal.kernel.util.HashMapBuilder;
@@ -26,6 +28,8 @@ import com.liferay.portlet.display.template.BasePortletDisplayTemplateHandler;
 import com.liferay.portlet.display.template.constants.PortletDisplayTemplateConstants;
 import com.liferay.taglib.security.PermissionsURLTag;
 import com.liferay.trash.TrashHelper;
+
+import jakarta.servlet.ServletContext;
 
 import java.util.List;
 import java.util.Locale;
@@ -61,7 +65,12 @@ public class BlogsPortletDisplayTemplateHandler
 		).put(
 			"blogsEntryUtil", new BlogsEntryUtil()
 		).put(
-			"commentManager", _commentManager
+			"blogsPathContext",
+			_portal.getPathContext(_servletContext.getContextPath())
+		).put(
+			"commentManager",
+			new BlogsCommentManager(
+				_blogsEntryModelResourcePermission, _commentManager)
 		).put(
 			"language", _language
 		).put(
@@ -144,6 +153,10 @@ public class BlogsPortletDisplayTemplateHandler
 
 	private volatile BlogsConfiguration _blogsConfiguration;
 
+	@Reference(target = "(model.class.name=com.liferay.blogs.model.BlogsEntry)")
+	private ModelResourcePermission<BlogsEntry>
+		_blogsEntryModelResourcePermission;
+
 	@Reference
 	private CommentManager _commentManager;
 
@@ -157,6 +170,9 @@ public class BlogsPortletDisplayTemplateHandler
 		target = "(&(release.bundle.symbolic.name=com.liferay.blogs.service)(&(release.schema.version>=3.0.0)(!(release.schema.version>=4.0.0))))"
 	)
 	private Release _release;
+
+	@Reference(target = "(osgi.web.symbolicname=com.liferay.blogs.web)")
+	private ServletContext _servletContext;
 
 	@Reference
 	private TrashHelper _trashHelper;

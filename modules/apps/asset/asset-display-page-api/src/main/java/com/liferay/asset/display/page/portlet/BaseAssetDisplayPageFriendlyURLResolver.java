@@ -347,8 +347,7 @@ public abstract class BaseAssetDisplayPageFriendlyURLResolver
 		throws PortalException {
 
 		if ((layout == null) || (layout.getGroupId() == groupId) ||
-			!DesignLibraryUtil.isConnectedDesignLibraryGroupId(
-				layout.getGroupId(), groupId)) {
+			!DesignLibraryUtil.isDesignLibraryScope(layout.getGroupId())) {
 
 			return layout;
 		}
@@ -479,6 +478,10 @@ public abstract class BaseAssetDisplayPageFriendlyURLResolver
 		long groupId,
 		LayoutDisplayPageObjectProvider<?> layoutDisplayPageObjectProvider,
 		LayoutDisplayPageProvider<?> layoutDisplayPageProvider) {
+
+		if (DesignLibraryUtil.isDesignLibraryScope(groupId)) {
+			return null;
+		}
 
 		AssetDisplayPageEntry assetDisplayPageEntry = getAssetDisplayPageEntry(
 			groupId, layoutDisplayPageObjectProvider);

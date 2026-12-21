@@ -230,6 +230,102 @@ test('Adds an image to a wiki page through the URL tab', async ({
 	await expect(page.locator(`img[src*="${fileName}"]`)).toBeVisible();
 });
 
+test(
+	'My Subscriptions shows a wiki page with an apostrophe in its title in a popup',
+	{tag: '@LPD-119843'},
+	async ({apiHelpers, page, site}) => {
+		const wikiNode = await apiHelpers.headlessDelivery.postWikiNode(
+			site.id
+		);
+
+		const wikiPage = await apiHelpers.headlessDelivery.postWikiPage(
+			wikiNode.id,
+			{headline: `${getRandomString()}'s page`}
+		);
+
+		await apiHelpers.put(
+			`${apiHelpers.baseUrl}headless-delivery/v1.0/wiki-pages/${wikiPage.id}/subscribe`,
+			{failOnStatusCode: true}
+		);
+
+		await test.step('Open the wiki page with View in Popup', async () => {
+			await page.goto(
+				'/group/control_panel/manage?p_p_id=com_liferay_mysubscriptions_web_portlet_MySubscriptionsPortlet'
+			);
+
+			const viewInPopupLink = page.getByRole('link', {
+				name: 'View in Popup',
+			});
+
+			await clickAndExpectToBeVisible({
+				target: viewInPopupLink,
+				trigger: page
+					.getByRole('row', {name: wikiPage.headline})
+					.getByRole('button', {name: 'Actions'}),
+			});
+
+			await viewInPopupLink.click();
+		});
+
+		await test.step('Ensure the popup shows the wiki page title', async () => {
+			await expect(
+				page
+					.frameLocator('iframe')
+					.getByRole('heading', {name: wikiPage.headline})
+			).toBeVisible();
+		});
+	}
+);
+
+test(
+	'Shows the Wiki configuration heading as text',
+	{tag: '@LPD-119849'},
+	async ({page, site, wikiPage}) => {
+		const randomString = getRandomString();
+
+		const navigation = `<b>${randomString}</b>`;
+
+		await test.step('Open the configuration with the navigation value', async () => {
+			await wikiPage.goto(site.friendlyUrlPath);
+
+			const configurationMenuItem = page.getByRole('menuitem', {
+				name: 'Configuration',
+			});
+
+			await clickAndExpectToBeVisible({
+				target: configurationMenuItem,
+				trigger: page.getByRole('button', {name: 'Options'}),
+			});
+
+			await configurationMenuItem.click();
+
+			await page.getByRole('menuitem', {name: 'Email From'}).click();
+
+			await expect(page).toHaveURL(/_navigation=email-from/);
+
+			const url = new URL(page.url());
+
+			for (const key of [...url.searchParams.keys()]) {
+				if (key.endsWith('_navigation')) {
+					url.searchParams.set(key, navigation);
+				}
+			}
+
+			await page.goto(url.toString());
+		});
+
+		await test.step('Ensure the configuration heading is shown as text', async () => {
+			await expect(
+				page.locator('h2', {hasText: randomString})
+			).toHaveText(navigation);
+
+			await expect(
+				page.locator('b', {hasText: randomString})
+			).toHaveCount(0);
+		});
+	}
+);
+
 pageMenuTest(
 	'The Page Menu widget shows wiki page entries as text',
 	{tag: '@LPD-118221'},

@@ -34,6 +34,7 @@ import com.liferay.portal.kernel.dao.orm.RestrictionsFactoryUtil;
 import com.liferay.portal.kernel.db.partition.DBPartition;
 import com.liferay.portal.kernel.encryptor.CompanyKeyResolverUtil;
 import com.liferay.portal.kernel.encryptor.EncryptorException;
+import com.liferay.portal.kernel.exception.CompanyHomeURLException;
 import com.liferay.portal.kernel.exception.CompanyMaxUsersException;
 import com.liferay.portal.kernel.exception.CompanyMxException;
 import com.liferay.portal.kernel.exception.CompanyNameException;
@@ -141,6 +142,7 @@ import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.liveusers.LiveUsers;
 import com.liferay.portal.security.auth.EmailAddressValidatorFactory;
 import com.liferay.portal.service.base.CompanyLocalServiceBaseImpl;
+import com.liferay.portal.util.CompanyHomeURLUtil;
 import com.liferay.portal.util.PortalInstances;
 
 import jakarta.portlet.PortletException;
@@ -1191,6 +1193,10 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 
 		validateName(companyId, name);
 
+		if (!CompanyHomeURLUtil.isValidHomeURL(homeURL)) {
+			throw new CompanyHomeURLException("Invalid home URL " + homeURL);
+		}
+
 		if (PropsValues.COMPANY_MX_UPDATE &&
 			!DBPartition.isCurrentCompanyRestricted()) {
 
@@ -2069,7 +2075,7 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 			_actionableDynamicQuery.performActions();
 		}
 
-		private ActionableDynamicQuery _actionableDynamicQuery;
+		private final ActionableDynamicQuery _actionableDynamicQuery;
 
 	}
 
@@ -2089,7 +2095,7 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 			_actionableDynamicQuery.performActions();
 		}
 
-		private ActionableDynamicQuery _actionableDynamicQuery;
+		private final ActionableDynamicQuery _actionableDynamicQuery;
 
 	}
 
@@ -2158,7 +2164,7 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 			_parentGroupId = parentGroupId;
 		}
 
-		private ActionableDynamicQuery _actionableDynamicQuery;
+		private final ActionableDynamicQuery _actionableDynamicQuery;
 		private long _parentGroupId = GroupConstants.DEFAULT_PARENT_GROUP_ID;
 
 	}
@@ -2210,7 +2216,7 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 			_actionableDynamicQuery.setCompanyId(companyId);
 		}
 
-		private ActionableDynamicQuery _actionableDynamicQuery;
+		private final ActionableDynamicQuery _actionableDynamicQuery;
 		private long _parentOrganizationId =
 			OrganizationConstants.DEFAULT_PARENT_ORGANIZATION_ID;
 
@@ -2232,7 +2238,7 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 			_actionableDynamicQuery.performActions();
 		}
 
-		private ActionableDynamicQuery _actionableDynamicQuery;
+		private final ActionableDynamicQuery _actionableDynamicQuery;
 
 	}
 
@@ -2252,7 +2258,7 @@ public class CompanyLocalServiceImpl extends CompanyLocalServiceBaseImpl {
 			_actionableDynamicQuery.performActions();
 		}
 
-		private ActionableDynamicQuery _actionableDynamicQuery;
+		private final ActionableDynamicQuery _actionableDynamicQuery;
 
 	}
 

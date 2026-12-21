@@ -24,9 +24,23 @@ tests:
         set:
             overlayBucket.enabled: true
     -   asserts:
+            -   notExists:
+                    path: spec.retainData
+        it: Omits retainData when it is unset
+        set:
+            overlayBucket.enabled: true
+    -   asserts:
             -   hasDocuments:
                     count: 0
         it: Omits the LiferayOverlay when the overlay bucket is disabled
+    -   asserts:
+            -   equal:
+                    path: spec.retainData
+                    value: false
+        it: Passes retainData through when it is set
+        set:
+            overlayBucket.enabled: true
+            overlayBucket.retainData: false
     -   asserts:
             -   hasDocuments:
                     count: 1

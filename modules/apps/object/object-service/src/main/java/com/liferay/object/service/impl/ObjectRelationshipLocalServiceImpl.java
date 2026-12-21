@@ -28,6 +28,7 @@ import com.liferay.object.exception.ObjectRelationshipParameterObjectFieldIdExce
 import com.liferay.object.exception.ObjectRelationshipReverseException;
 import com.liferay.object.exception.ObjectRelationshipSystemException;
 import com.liferay.object.exception.ObjectRelationshipTypeException;
+import com.liferay.object.field.util.ObjectFieldUtil;
 import com.liferay.object.internal.dao.db.ObjectDBManagerUtil;
 import com.liferay.object.internal.info.collection.provider.ManyToManyObjectRelationshipRelatedInfoCollectionProvider;
 import com.liferay.object.internal.info.collection.provider.OneToManyObjectRelationshipRelatedInfoCollectionProvider;
@@ -81,7 +82,7 @@ import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.feature.flag.FeatureFlagManagerUtil;
 import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.license.util.App;
-import com.liferay.portal.kernel.license.util.LicenseManagerUtil;
+import com.liferay.portal.kernel.license.util.EntitlementManagerUtil;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.model.PersistedModel;
@@ -606,20 +607,6 @@ public class ObjectRelationshipLocalServiceImpl
 	}
 
 	@Override
-	public void deleteObjectRelationships(
-			long objectDefinitionId1, boolean reverse)
-		throws PortalException {
-
-		for (ObjectRelationship objectRelationship :
-				objectRelationshipPersistence.findByODI1_R(
-					objectDefinitionId1, reverse)) {
-
-			objectRelationshipLocalService.deleteObjectRelationship(
-				objectRelationship);
-		}
-	}
-
-	@Override
 	public ObjectRelationship fetchObjectRelationship(
 			long objectDefinitionId1, String name)
 		throws PortalException {
@@ -816,31 +803,16 @@ public class ObjectRelationshipLocalServiceImpl
 			long objectDefinitionId, String name)
 		throws PortalException {
 
-		List<ObjectRelationship> objectRelationships = dslQuery(
-			DSLQueryFactoryUtil.select(
-			).from(
-				ObjectRelationshipTable.INSTANCE
-			).where(
-				Predicate.withParentheses(
-					ObjectRelationshipTable.INSTANCE.objectDefinitionId1.eq(
-						objectDefinitionId
-					).or(
-						ObjectRelationshipTable.INSTANCE.objectDefinitionId2.eq(
-							objectDefinitionId)
-					)
-				).and(
-					ObjectRelationshipTable.INSTANCE.name.eq(name)
-				).and(
-					ObjectRelationshipTable.INSTANCE.reverse.eq(false)
-				)
-			));
+		ObjectRelationship objectRelationship =
+			fetchObjectRelationshipByObjectDefinitionId(
+				objectDefinitionId, name);
 
-		if (objectRelationships.isEmpty()) {
+		if (objectRelationship == null) {
 			throw new NoSuchObjectRelationshipException(
 				"No object relationship exists with the name " + name);
 		}
 
-		return objectRelationships.get(0);
+		return objectRelationship;
 	}
 
 	@Override
@@ -1049,14 +1021,6 @@ public class ObjectRelationshipLocalServiceImpl
 			return objectRelationshipPersistence.update(objectRelationship);
 		}
 
-		_validateParameterObjectFieldId(
-			_objectDefinitionPersistence.findByPrimaryKey(
-				objectRelationship.getObjectDefinitionId1()),
-			_objectDefinitionPersistence.findByPrimaryKey(
-				objectRelationship.getObjectDefinitionId2()),
-			parameterObjectFieldId, objectRelationship.getType());
-		_validateDeletionType(deletionType, edge, objectRelationship);
-
 		ObjectDefinition objectDefinition1 =
 			_objectDefinitionPersistence.findByPrimaryKey(
 				objectRelationship.getObjectDefinitionId1());
@@ -1064,6 +1028,11 @@ public class ObjectRelationshipLocalServiceImpl
 			_objectDefinitionPersistence.findByPrimaryKey(
 				objectRelationship.getObjectDefinitionId2());
 
+		_validateParameterObjectFieldId(
+			objectDefinition1, objectDefinition2, parameterObjectFieldId,
+			objectRelationship.getType());
+
+		_validateDeletionType(deletionType, edge, objectRelationship);
 		_validateEdge(
 			edge, objectDefinition1, objectDefinition2, objectRelationship,
 			objectRelationship.getType());
@@ -1280,6 +1249,8 @@ public class ObjectRelationshipLocalServiceImpl
 		objectField.setIndexedLanguageId(null);
 		objectField.setLabelMap(labelMap, LocaleUtil.getSiteDefault());
 		objectField.setName(dbColumnName);
+		objectField.setPriority(
+			_getNextPriority(objectDefinition2.getObjectDefinitionId()));
 		objectField.setReadOnly(readOnly);
 		objectField.setReadOnlyConditionExpression(readOnlyConditionExpression);
 		objectField.setRelationshipType(relationshipType);
@@ -1473,6 +1444,9 @@ public class ObjectRelationshipLocalServiceImpl
 				parameterObjectFieldId, deletionType, descriptionMap, false,
 				labelMap, name, true, system, type, objectField);
 
+			objectRelationship.setPriority(
+				_getNextPriority(objectRelationship.getObjectDefinitionId1()));
+
 			return objectRelationshipLocalService.
 				createManyToManyObjectRelationshipTable(
 					user.getUserId(), objectRelationship);
@@ -1488,6 +1462,9 @@ public class ObjectRelationshipLocalServiceImpl
 				_objectDefinitionSettingLocalService, _objectEntryLocalService,
 				objectRelationship, objectRelationshipLocalService);
 		}
+
+		objectRelationship.setPriority(
+			_getNextPriority(objectRelationship.getObjectDefinitionId1()));
 
 		return objectRelationshipLocalService.updateObjectRelationship(
 			objectRelationship);
@@ -1608,6 +1585,14 @@ public class ObjectRelationshipLocalServiceImpl
 		}
 
 		return classPKs.size();
+	}
+
+	private int _getNextPriority(long objectDefinitionId) {
+		int priority = Math.max(
+			ObjectFieldUtil.getMaxPriority(objectDefinitionId),
+			ObjectRelationshipUtil.getMaxPriority(objectDefinitionId));
+
+		return priority + 1000;
 	}
 
 	private long _getObjectEntryGroupId(
@@ -2322,8 +2307,7 @@ public class ObjectRelationshipLocalServiceImpl
 						objectDefinition2.getName()));
 			}
 
-			if (!Objects.equals(
-					objectField.getBusinessType(),
+			if (!objectField.compareBusinessType(
 					ObjectFieldConstants.BUSINESS_TYPE_RELATIONSHIP)) {
 
 				throw new ObjectRelationshipParameterObjectFieldIdException(
@@ -2367,7 +2351,7 @@ public class ObjectRelationshipLocalServiceImpl
 			ObjectDefinition objectDefinition2)
 		throws PortalException {
 
-		if (LicenseManagerUtil.isAppEnabled(App.CMP) &&
+		if (EntitlementManagerUtil.isAppEnabled(App.CMP) &&
 			ObjectDefinitionUtil.isInvokerBundleAllowed() &&
 			objectDefinition1.isUnmodifiableSystemObject() &&
 			objectDefinition2.isModifiableAndSystem()) {

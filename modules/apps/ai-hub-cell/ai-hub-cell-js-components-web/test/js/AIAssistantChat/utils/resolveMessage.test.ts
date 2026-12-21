@@ -50,24 +50,6 @@ describe('resolveMessage', () => {
 		).toEqual({type: 'content-drafts'});
 	});
 
-	it('resolves a content types message', () => {
-		const contentTypes = [
-			{
-				externalReferenceCode: 'L_CMS_BLOG',
-				label: 'Blog',
-				name: 'C_Blog',
-			},
-		];
-
-		expect(
-			resolveMessage({
-				contentTypes,
-				sender: 'assistant',
-				text: 'What type of content do you want to generate?',
-			})
-		).toEqual({contentTypes, type: 'content-types'});
-	});
-
 	it('resolves a field values message from the field value agent', () => {
 		expect(
 			resolveMessage({
@@ -111,6 +93,17 @@ describe('resolveMessage', () => {
 		).toEqual({fragmentCode, type: 'fragment-code'});
 	});
 
+	it('resolves a message carrying a multiselect component', () => {
+		const component: AgentComponent = {
+			...SELECT_COMPONENT,
+			type: 'multiselect',
+		};
+
+		expect(
+			resolveMessage({component, sender: 'assistant', text: ''})
+		).toEqual({component, type: 'multiselect-component'});
+	});
+
 	it('resolves a message carrying a quick replies component', () => {
 		expect(
 			resolveMessage({
@@ -149,22 +142,6 @@ describe('resolveMessage', () => {
 				text: '',
 			})
 		).toEqual({component: SELECT_COMPONENT, type: 'select-component'});
-	});
-
-	it('resolves a translate message from fenced JSON text', () => {
-		const translate = {
-			action: 'translate',
-			agentInstanceId: 42,
-			availableLanguageIds: ['en_US', 'pt_BR'],
-			targetLanguageIds: ['pt_BR'],
-		};
-
-		expect(
-			resolveMessage({
-				sender: 'assistant',
-				text: '```json\n' + JSON.stringify(translate) + '\n```',
-			})
-		).toEqual({translate, type: 'translate'});
 	});
 
 	it('resolves a user message', () => {

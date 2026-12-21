@@ -86,7 +86,7 @@ public class Entity implements Comparable<Entity> {
 		List<EntityColumn> entityColumns) {
 
 		int index = entityColumns.indexOf(
-			new EntityColumn(serviceBuilder, name));
+			new EntityColumn(name, serviceBuilder));
 
 		if (index != -1) {
 			EntityColumn entityColumn = entityColumns.get(index);
@@ -703,6 +703,18 @@ public class Entity implements Comparable<Entity> {
 		return _table;
 	}
 
+	public List<EntityColumn> getToStringMaskedEntityColumns() {
+		return TransformUtil.transform(
+			_regularEntityColumns,
+			entityColumn -> {
+				if (entityColumn.isToStringMasked()) {
+					return entityColumn;
+				}
+
+				return null;
+			});
+	}
+
 	public List<String> getTransients() {
 		return _transients;
 	}
@@ -1071,11 +1083,11 @@ public class Entity implements Comparable<Entity> {
 		String methodName = entityColumn.getMethodName();
 
 		if (_entityColumns.contains(
-				new EntityColumn(_serviceBuilder, "parent" + methodName)) &&
+				new EntityColumn("parent" + methodName, _serviceBuilder)) &&
 			_entityColumns.contains(
-				new EntityColumn(_serviceBuilder, "left" + methodName)) &&
+				new EntityColumn("left" + methodName, _serviceBuilder)) &&
 			_entityColumns.contains(
-				new EntityColumn(_serviceBuilder, "right" + methodName))) {
+				new EntityColumn("right" + methodName, _serviceBuilder))) {
 
 			return true;
 		}
@@ -1337,9 +1349,9 @@ public class Entity implements Comparable<Entity> {
 
 	private final String _alias;
 	private String _apiPackagePath;
-	private List<EntityColumn> _blobEntityColumns;
+	private final List<EntityColumn> _blobEntityColumns;
 	private final boolean _cacheEnabled;
-	private boolean _changeTrackingEnabled;
+	private final boolean _changeTrackingEnabled;
 	private final List<EntityColumn> _collectionEntityColumns;
 	private final boolean _containerModel;
 	private final String _dataSource;
@@ -1373,7 +1385,7 @@ public class Entity implements Comparable<Entity> {
 	private final List<EntityColumn> _regularEntityColumns;
 	private final boolean _remoteService;
 	private final boolean _resourceActionModel;
-	private ServiceBuilder _serviceBuilder;
+	private final ServiceBuilder _serviceBuilder;
 	private final String _sessionFactory;
 	private final String _table;
 	private List<String> _transients;

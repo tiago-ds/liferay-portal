@@ -7,7 +7,6 @@ package com.liferay.portal.webserver.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
 import com.liferay.counter.kernel.service.CounterLocalServiceUtil;
-import com.liferay.document.library.helper.DLURLHelper;
 import com.liferay.document.library.kernel.exception.NoSuchFileVersionException;
 import com.liferay.document.library.kernel.model.DLFileEntry;
 import com.liferay.document.library.kernel.model.DLFolder;
@@ -164,7 +163,9 @@ public class WebServerServletTest {
 			null, TestPropsValues.getUserId(), _group.getGroupId(),
 			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
 			RandomTestUtil.randomString() + ".png", ContentTypes.IMAGE_PNG,
-			TestDataConstants.TEST_BYTE_ARRAY, null, null, null,
+			ImageToolUtil.getBytes(
+				new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png"),
+			null, null, null,
 			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
 
 		_removeResourcePermission(
@@ -509,6 +510,7 @@ public class WebServerServletTest {
 	}
 
 	@Test
+	@TestInfo("LPD-119650")
 	public void testWriteImage() throws Exception {
 		Image image1 = ImageLocalServiceUtil.createImage(0);
 
@@ -517,11 +519,6 @@ public class WebServerServletTest {
 
 		MockHttpServletRequest mockHttpServletRequest =
 			new MockHttpServletRequest();
-
-		mockHttpServletRequest.setParameter(
-			"groupId", String.valueOf(_group.getGroupId()));
-		mockHttpServletRequest.setParameter(
-			"uuid", RandomTestUtil.randomString());
 
 		MockHttpServletResponse mockHttpServletResponse =
 			new MockHttpServletResponse();
@@ -543,11 +540,6 @@ public class WebServerServletTest {
 
 		mockHttpServletRequest = new MockHttpServletRequest();
 
-		mockHttpServletRequest.setParameter(
-			"groupId", String.valueOf(_group.getGroupId()));
-		mockHttpServletRequest.setParameter(
-			"uuid", RandomTestUtil.randomString());
-
 		mockHttpServletResponse = new MockHttpServletResponse();
 
 		ReflectionTestUtil.invoke(
@@ -567,11 +559,6 @@ public class WebServerServletTest {
 		image3.setTextObj(TestDataConstants.TEST_BYTE_ARRAY);
 
 		mockHttpServletRequest = new MockHttpServletRequest();
-
-		mockHttpServletRequest.setParameter(
-			"groupId", String.valueOf(_group.getGroupId()));
-		mockHttpServletRequest.setParameter(
-			"uuid", RandomTestUtil.randomString());
 
 		mockHttpServletResponse = new MockHttpServletResponse();
 
@@ -595,10 +582,6 @@ public class WebServerServletTest {
 
 		mockHttpServletRequest.setParameter(
 			"fileName", RandomTestUtil.randomString() + ".html");
-		mockHttpServletRequest.setParameter(
-			"groupId", String.valueOf(_group.getGroupId()));
-		mockHttpServletRequest.setParameter(
-			"uuid", RandomTestUtil.randomString());
 
 		mockHttpServletResponse = new MockHttpServletResponse();
 
@@ -1459,9 +1442,6 @@ public class WebServerServletTest {
 
 	@Inject
 	private DLAppLocalService _dlAppLocalService;
-
-	@Inject
-	private DLURLHelper _dlURLHelper;
 
 	@DeleteAfterTestRun
 	private Group _group;

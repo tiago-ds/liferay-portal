@@ -120,6 +120,8 @@ public interface LayoutLocalService
 	 FriendlyURLNormalizerUtil#normalize(String)}.
 	 * @param masterLayoutPageTemplateEntryERC the external reference code of
 	 the master layout page template entry
+	 * @param masterLayoutPageTemplateEntryScopeERC the scope external
+	 reference code of the master layout page template entry
 	 * @param serviceContext the service context to be applied. Must set the
 	 UUID for the layout. Can set the creation date, modification
 	 date, and expando bridge attributes for the layout. For layouts
@@ -146,6 +148,7 @@ public interface LayoutLocalService
 			String type, String typeSettings, boolean hidden, boolean system,
 			Map<Locale, String> friendlyURLMap,
 			String masterLayoutPageTemplateEntryERC,
+			String masterLayoutPageTemplateEntryScopeERC,
 			ServiceContext serviceContext)
 		throws PortalException;
 
@@ -377,6 +380,7 @@ public interface LayoutLocalService
 			long userId, long plid, Map<Locale, String> nameMap, String type,
 			long classNameId, long classPK,
 			String masterLayoutPageTemplateEntryERC,
+			String masterLayoutPageTemplateEntryScopeERC,
 			ServiceContext serviceContext)
 		throws Exception;
 
@@ -1272,13 +1276,6 @@ public interface LayoutLocalService
 	@Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
 	public List<Layout> search(
 			long groupId, boolean privateLayout, String keywords,
-			boolean searchOnlyByTitle, String[] types, int start, int end,
-			OrderByComparator<Layout> orderByComparator)
-		throws PortalException;
-
-	@Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
-	public List<Layout> search(
-			long groupId, boolean privateLayout, String keywords,
 			boolean searchOnlyByTitle, String[] types, int[] statuses,
 			int start, int end, OrderByComparator<Layout> orderByComparator)
 		throws PortalException;
@@ -1295,12 +1292,6 @@ public interface LayoutLocalService
 			long groupId, long userId, boolean privateLayout, String keywords,
 			boolean searchOnlyByTitle, String[] types, int[] statuses,
 			int start, int end, OrderByComparator<Layout> orderByComparator)
-		throws PortalException;
-
-	@Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
-	public int searchCount(
-			Group group, boolean privateLayout, String keywords,
-			boolean searchOnlyByTitle, String[] types)
 		throws PortalException;
 
 	@Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
@@ -1439,6 +1430,8 @@ public interface LayoutLocalService
 	 code of the layout's new favicon
 	 * @param masterLayoutPageTemplateEntryERC the external reference code of
 	 the master layout page template entry
+	 * @param masterLayoutPageTemplateEntryScopeERC the scope external
+	 reference code of the master layout page template entry
 	 * @param serviceContext the service context to be applied. Can set the
 	 modification date and expando bridge attributes for the layout.
 	 For layouts that are linked to a layout prototype, attributes
@@ -1461,6 +1454,7 @@ public interface LayoutLocalService
 			String styleBookEntryScopeERC, String faviconFileEntryERC,
 			String faviconFileEntryScopeERC,
 			String masterLayoutPageTemplateEntryERC,
+			String masterLayoutPageTemplateEntryScopeERC,
 			ServiceContext serviceContext)
 		throws PortalException;
 
@@ -1470,7 +1464,8 @@ public interface LayoutLocalService
 			String colorSchemeId, String styleBookEntryERC,
 			String styleBookEntryScopeERC, String css,
 			String faviconFileEntryERC, String faviconFileEntryScopeERC,
-			String masterLayoutPageTemplateEntryERC)
+			String masterLayoutPageTemplateEntryERC,
+			String masterLayoutPageTemplateEntryScopeERC)
 		throws PortalException;
 
 	public void updateLayoutContent(
@@ -1498,23 +1493,6 @@ public interface LayoutLocalService
 			long groupId, boolean privateLayout, long layoutId,
 			String masterLayoutPageTemplateEntryERC,
 			String masterLayoutPageTemplateEntryScopeERC)
-		throws PortalException;
-
-	/**
-	 * Updates the layout replacing its master layout page template entry
-	 * external reference code
-	 *
-	 * @param groupId the primary key of the group
-	 * @param privateLayout whether the layout is private to the group
-	 * @param layoutId the layout ID of the layout
-	 * @param masterLayoutPageTemplateEntryERC the external reference code of
-	 the master layout page template entry
-	 * @return the updated layout
-	 * @throws PortalException if a portal exception occurred
-	 */
-	public Layout updateMasterLayoutPageTemplateEntryERC(
-			long groupId, boolean privateLayout, long layoutId,
-			String masterLayoutPageTemplateEntryERC)
 		throws PortalException;
 
 	/**
@@ -1723,4 +1701,4 @@ public interface LayoutLocalService
 		throws E;
 
 }
-// LIFERAY-SERVICE-BUILDER-HASH:813135917
+// LIFERAY-SERVICE-BUILDER-HASH:905961462

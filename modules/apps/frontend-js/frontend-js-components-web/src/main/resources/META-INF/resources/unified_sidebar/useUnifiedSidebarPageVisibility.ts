@@ -3,31 +3,18 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later OR LicenseRef-Liferay-DXP-EULA-2.0.0-2023-06
  */
 
-import {
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-	useSyncExternalStore,
-} from 'react';
+import {useBreakpoint} from '@clayui/shared';
+import {useCallback, useEffect, useRef, useState} from 'react';
 
 import {useUnifiedSidebarVisibility} from './useUnifiedSidebarVisibility';
 
-const OVERLAY_MEDIA_QUERY = '(max-width: 991.98px)';
+const TRANSITION_CLASS_NAMES = [
+	'c-slideout-transition',
+	'c-slideout-transition-in',
+	'c-slideout-transition-out',
+];
 
 const TRANSITION_TIMEOUT = 300;
-
-function isOverlay() {
-	return window.matchMedia(OVERLAY_MEDIA_QUERY).matches;
-}
-
-function subscribeToOverlay(onChange: () => void) {
-	const mediaQueryList = window.matchMedia(OVERLAY_MEDIA_QUERY);
-
-	mediaQueryList.addEventListener('change', onChange);
-
-	return () => mediaQueryList.removeEventListener('change', onChange);
-}
 
 export function useUnifiedSidebarPageVisibility({
 	bodyClassName,
@@ -44,11 +31,11 @@ export function useUnifiedSidebarPageVisibility({
 	stateChangedEventName: string;
 	stateRequestedEventName: string;
 }) {
-	const [closedAsOverlay] = useState(() => initialVisible && isOverlay());
+	const overlay = !useBreakpoint('lg');
+
+	const [closedAsOverlay] = useState(() => initialVisible && overlay);
 
 	const initiallyVisible = initialVisible && !closedAsOverlay;
-
-	const overlay = useSyncExternalStore(subscribeToOverlay, isOverlay);
 
 	const transitionControllerRef = useRef<AbortController | null>(null);
 
@@ -63,7 +50,7 @@ export function useUnifiedSidebarPageVisibility({
 			const {body} = document;
 
 			const endTransition = () => {
-				body.classList.remove('sidenav-transition');
+				body.classList.remove(...TRANSITION_CLASS_NAMES);
 
 				transitionController.abort();
 			};
@@ -87,7 +74,9 @@ export function useUnifiedSidebarPageVisibility({
 				clearTimeout(timeoutId)
 			);
 
-			body.classList.add('sidenav-transition');
+			body.classList.add('c-slideout-transition');
+			body.classList.toggle('c-slideout-transition-in', visible);
+			body.classList.toggle('c-slideout-transition-out', !visible);
 
 			bodyClassName.split(' ').forEach((className) => {
 				body.classList.toggle(className, visible);
@@ -108,7 +97,7 @@ export function useUnifiedSidebarPageVisibility({
 		return () => {
 			transitionControllerRef.current?.abort();
 
-			document.body.classList.remove('sidenav-transition');
+			document.body.classList.remove(...TRANSITION_CLASS_NAMES);
 		};
 	}, []);
 

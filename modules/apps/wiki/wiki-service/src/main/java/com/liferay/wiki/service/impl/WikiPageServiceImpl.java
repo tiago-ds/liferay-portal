@@ -256,6 +256,8 @@ public class WikiPageServiceImpl extends WikiPageServiceBaseImpl {
 		_wikiPageModelResourcePermission.check(
 			getPermissionChecker(), page, ActionKeys.DELETE);
 
+		_checkPermission(page);
+
 		wikiPageLocalService.deletePage(page);
 	}
 
@@ -280,8 +282,8 @@ public class WikiPageServiceImpl extends WikiPageServiceBaseImpl {
 	public void deletePageAttachments(long nodeId, String title)
 		throws PortalException {
 
-		WikiPage page = wikiPagePersistence.findByN_T_First(
-			nodeId, title, null);
+		WikiPage page = wikiPagePersistence.fetchByN_T_H_First(
+			nodeId, title, true, null);
 
 		if (page == null) {
 			return;
@@ -311,8 +313,12 @@ public class WikiPageServiceImpl extends WikiPageServiceBaseImpl {
 	public void deleteTrashPageAttachments(long nodeId, String title)
 		throws PortalException {
 
-		WikiPage page = wikiPagePersistence.findByN_T_First(
-			nodeId, title, null);
+		WikiPage page = wikiPagePersistence.fetchByN_T_H_First(
+			nodeId, title, true, null);
+
+		if (page == null) {
+			return;
+		}
 
 		_wikiPageModelResourcePermission.check(
 			getPermissionChecker(), page, ActionKeys.DELETE);
@@ -476,6 +482,8 @@ public class WikiPageServiceImpl extends WikiPageServiceBaseImpl {
 
 	@Override
 	public List<WikiPage> getOrphans(WikiNode node) throws PortalException {
+		node = _wikiNodePersistence.findByPrimaryKey(node.getNodeId());
+
 		_wikiNodeModelResourcePermission.check(
 			getPermissionChecker(), node, ActionKeys.VIEW);
 
@@ -777,10 +785,17 @@ public class WikiPageServiceImpl extends WikiPageServiceBaseImpl {
 	public WikiPage movePageToTrash(long nodeId, String title, double version)
 		throws PortalException {
 
-		WikiPage page = wikiPagePersistence.findByN_T_V(nodeId, title, version);
+		WikiPage headPage = wikiPagePersistence.fetchByN_T_H_First(
+			nodeId, title, true, null);
+
+		if (headPage == null) {
+			return null;
+		}
 
 		_wikiPageModelResourcePermission.check(
-			getPermissionChecker(), page, ActionKeys.DELETE);
+			getPermissionChecker(), headPage, ActionKeys.DELETE);
+
+		WikiPage page = wikiPagePersistence.findByN_T_V(nodeId, title, version);
 
 		return wikiPageLocalService.movePageToTrash(getUserId(), page);
 	}
@@ -892,6 +907,28 @@ public class WikiPageServiceImpl extends WikiPageServiceBaseImpl {
 		return wikiPageLocalService.updatePage(
 			getUserId(), nodeId, title, version, content, summary, minorEdit,
 			format, parentTitle, redirectTitle, serviceContext);
+	}
+
+	private void _checkPermission(WikiPage page) throws PortalException {
+		for (WikiPage childPage :
+				wikiPagePersistence.findByN_P(
+					page.getNodeId(), page.getTitle())) {
+
+			_wikiPageModelResourcePermission.check(
+				getPermissionChecker(), childPage, ActionKeys.DELETE);
+
+			_checkPermission(childPage);
+		}
+
+		for (WikiPage redirectorPage :
+				wikiPagePersistence.findByN_R(
+					page.getNodeId(), page.getTitle())) {
+
+			_wikiPageModelResourcePermission.check(
+				getPermissionChecker(), redirectorPage, ActionKeys.DELETE);
+
+			_checkPermission(redirectorPage);
+		}
 	}
 
 	private String _exportToRSS(

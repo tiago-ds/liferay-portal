@@ -20,7 +20,6 @@ import com.liferay.portal.kernel.search.Indexable;
 import com.liferay.portal.kernel.search.IndexableType;
 import com.liferay.portal.kernel.service.BaseLocalService;
 import com.liferay.portal.kernel.service.PersistedModelLocalService;
-import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.systemevent.SystemEvent;
 import com.liferay.portal.kernel.transaction.Isolation;
 import com.liferay.portal.kernel.transaction.Propagation;
@@ -65,15 +64,6 @@ public interface CommerceShippingMethodLocalService
 		throws PortalException;
 
 	/**
-	 * @deprecated As of Athanasius (7.3.x)
-	 */
-	@Deprecated
-	public CommerceAddressRestriction addCommerceAddressRestriction(
-			long commerceShippingMethodId, long countryId,
-			ServiceContext serviceContext)
-		throws PortalException;
-
-	/**
 	 * Adds the commerce shipping method to the database. Also notifies the appropriate model listeners.
 	 *
 	 * <p>
@@ -88,9 +78,9 @@ public interface CommerceShippingMethodLocalService
 		CommerceShippingMethod commerceShippingMethod);
 
 	public CommerceShippingMethod addCommerceShippingMethod(
-			long userId, long groupId, Map<Locale, String> nameMap,
-			Map<Locale, String> descriptionMap, boolean active,
-			String engineKey, File imageFile, double priority,
+			String externalReferenceCode, long userId, long groupId,
+			Map<Locale, String> nameMap, Map<Locale, String> descriptionMap,
+			boolean active, String engineKey, File imageFile, double priority,
 			String trackingURL)
 		throws PortalException;
 
@@ -346,4 +336,4 @@ public interface CommerceShippingMethodLocalService
 		throws PortalException;
 
 }
-// LIFERAY-SERVICE-BUILDER-HASH:194163994
+// LIFERAY-SERVICE-BUILDER-HASH:2130977480

@@ -10,6 +10,7 @@ import com.liferay.petra.lang.ThreadContextClassLoaderUtil;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.model.BaseModel;
+import com.liferay.portal.kernel.model.ModelWrapper;
 import com.liferay.portal.kernel.model.impl.BaseModelImpl;
 import com.liferay.portal.kernel.security.auth.CompanyThreadLocal;
 import com.liferay.portal.kernel.service.BaseLocalService;
@@ -267,7 +268,11 @@ public class RestrictedLiferayObjectWrapperTest
 			"getAttributeGetterFunctions", liferayFreeMarkerStringModel);
 		_testGetWithRestricted(
 			"getModelAttributes", liferayFreeMarkerStringModel);
+		_testGetWithRestricted(
+			"getOriginalCompanyId", liferayFreeMarkerStringModel);
 		_testGetWithRestricted("modelAttributes", liferayFreeMarkerStringModel);
+		_testGetWithRestricted(
+			"originalCompanyId", liferayFreeMarkerStringModel);
 		_testGetWithRestricted("toCacheModel", liferayFreeMarkerStringModel);
 
 		templateNumberModel =
@@ -293,6 +298,9 @@ public class RestrictedLiferayObjectWrapperTest
 	@Test
 	public void testGetWithRestrictedMethodNames() throws Exception {
 		_testGetWithRestrictedMethodNames(new TestLiferayMethodObject("test"));
+		_testGetWithRestrictedMethodNames(
+			new TestModelWrapper(
+				new TestTemplateRestrictedMethodObject("test")));
 		_testGetWithRestrictedMethodNames(
 			new TestTemplateRestrictedMethodObject("test"));
 	}
@@ -425,7 +433,8 @@ public class RestrictedLiferayObjectWrapperTest
 		_testWrap();
 	}
 
-	public static class TestBaseModel extends BaseModelImpl<TestBaseModel> {
+	public static class TestBaseModel
+		extends BaseModelImpl<TestBaseModel> implements TestModel {
 
 		@Override
 		public Object clone() {
@@ -450,6 +459,7 @@ public class RestrictedLiferayObjectWrapperTest
 				"companyId", TestBaseModel::getCompanyId);
 		}
 
+		@Override
 		public long getCompanyId() {
 			return _companyId;
 		}
@@ -467,6 +477,10 @@ public class RestrictedLiferayObjectWrapperTest
 		@Override
 		public String getModelClassName() {
 			return null;
+		}
+
+		public long getOriginalCompanyId() {
+			return _companyId;
 		}
 
 		@Override
@@ -525,6 +539,12 @@ public class RestrictedLiferayObjectWrapperTest
 		}
 
 		private String _name;
+
+	}
+
+	public interface TestModel {
+
+		public long getCompanyId();
 
 	}
 
@@ -871,6 +891,27 @@ public class RestrictedLiferayObjectWrapperTest
 
 			return null;
 		}
+
+	}
+
+	private class TestModelWrapper
+		extends TestLiferayMethodObject
+		implements ModelWrapper<TestLiferayMethodObject> {
+
+		@Override
+		public TestLiferayMethodObject getWrappedModel() {
+			return _testLiferayMethodObject;
+		}
+
+		private TestModelWrapper(
+			TestLiferayMethodObject testLiferayMethodObject) {
+
+			super(testLiferayMethodObject.getName());
+
+			_testLiferayMethodObject = testLiferayMethodObject;
+		}
+
+		private final TestLiferayMethodObject _testLiferayMethodObject;
 
 	}
 

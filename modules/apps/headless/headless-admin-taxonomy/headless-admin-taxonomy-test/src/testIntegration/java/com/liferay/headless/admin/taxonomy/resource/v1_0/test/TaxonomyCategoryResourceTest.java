@@ -46,7 +46,6 @@ import com.liferay.portal.kernel.lazy.referencing.LazyReferencingThreadLocal;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.GroupConstants;
 import com.liferay.portal.kernel.service.GroupLocalService;
-import com.liferay.portal.kernel.service.ResourcePermissionLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.UserLocalServiceUtil;
 import com.liferay.portal.kernel.test.TestInfo;
@@ -1177,6 +1176,7 @@ public class TaxonomyCategoryResourceTest
 		throws Exception {
 
 		DepotEntry depotEntry1 = _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			Collections.singletonMap(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()),
 			null, depotEntryType,
@@ -1227,6 +1227,7 @@ public class TaxonomyCategoryResourceTest
 				assetVocabulary2.getVocabularyId());
 
 		DepotEntry depotEntry2 = _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			Collections.singletonMap(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()),
 			null, depotEntryType,
@@ -2550,9 +2551,6 @@ public class TaxonomyCategoryResourceTest
 
 	@Inject
 	private JSONFactory _jsonFactory;
-
-	@Inject
-	private ResourcePermissionLocalService _resourcePermissionLocalService;
 
 	private Scope.Type _scopeType = Scope.Type.SITE;
 

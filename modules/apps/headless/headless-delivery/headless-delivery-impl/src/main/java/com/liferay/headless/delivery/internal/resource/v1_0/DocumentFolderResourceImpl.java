@@ -41,7 +41,6 @@ import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.odata.entity.EntityModel;
 import com.liferay.portal.repository.liferayrepository.model.LiferayFolder;
 import com.liferay.portal.search.aggregation.Aggregations;
-import com.liferay.portal.search.legacy.searcher.SearchRequestBuilderFactory;
 import com.liferay.portal.search.searcher.SearchRequestBuilder;
 import com.liferay.portal.search.sort.Sorts;
 import com.liferay.portal.vulcan.aggregation.Aggregation;
@@ -411,10 +410,7 @@ public class DocumentFolderResourceImpl extends BaseDocumentFolderResourceImpl {
 		).permissions(
 			ModelPermissionsUtil.toModelPermissions(
 				contextCompany.getCompanyId(), documentFolder.getPermissions(),
-				getPermissionCheckerResourceId(documentFolder.getId()),
-				getPermissionCheckerResourceName(documentFolder.getId()),
-				resourceActionLocalService, resourcePermissionLocalService,
-				roleLocalService)
+				DLFolder.class.getName(), roleLocalService)
 		).build();
 	}
 
@@ -458,7 +454,7 @@ public class DocumentFolderResourceImpl extends BaseDocumentFolderResourceImpl {
 				searchContext.setGroupIds(new long[] {groupId});
 
 				SearchRequestBuilder searchRequestBuilder =
-					_searchRequestBuilderFactory.builder(searchContext);
+					new SearchRequestBuilder(searchContext);
 
 				AggregationUtil.processVulcanAggregation(
 					_aggregations, _ddmIndexer, searchRequestBuilder,
@@ -628,9 +624,6 @@ public class DocumentFolderResourceImpl extends BaseDocumentFolderResourceImpl {
 
 	@Reference
 	private RatingsEntryLocalService _ratingsEntryLocalService;
-
-	@Reference
-	private SearchRequestBuilderFactory _searchRequestBuilderFactory;
 
 	@Reference
 	private Sorts _sorts;

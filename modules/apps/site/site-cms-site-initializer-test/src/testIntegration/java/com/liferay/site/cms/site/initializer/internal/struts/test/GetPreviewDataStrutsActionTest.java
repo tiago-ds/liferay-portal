@@ -50,7 +50,6 @@ import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
-import com.liferay.segments.service.SegmentsExperienceLocalService;
 
 import java.util.Collections;
 
@@ -96,6 +95,7 @@ public class GetPreviewDataStrutsActionTest {
 	@TestInfo({"LPD-84613", "LPD-118269"})
 	public void testExecute() throws Exception {
 		DepotEntry depotEntry = _depotEntryLocalService.addDepotEntry(
+			_user.getUserId(),
 			HashMapBuilder.put(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()
 			).build(),
@@ -257,8 +257,5 @@ public class GetPreviewDataStrutsActionTest {
 
 	@Inject
 	private Portal _portal;
-
-	@Inject
-	private SegmentsExperienceLocalService _segmentsExperienceLocalService;
 
 }

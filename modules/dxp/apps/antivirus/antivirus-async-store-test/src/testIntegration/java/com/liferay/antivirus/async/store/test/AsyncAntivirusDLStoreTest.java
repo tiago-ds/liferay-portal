@@ -6,10 +6,8 @@
 package com.liferay.antivirus.async.store.test;
 
 import com.liferay.antivirus.async.store.configuration.AntivirusAsyncConfiguration;
-import com.liferay.antivirus.async.store.constants.AntivirusAsyncDestinationNames;
 import com.liferay.antivirus.async.store.event.AntivirusAsyncEvent;
 import com.liferay.antivirus.async.store.event.AntivirusAsyncEventListener;
-import com.liferay.antivirus.async.store.jmx.AntivirusAsyncStatisticsManagerMBean;
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
 import com.liferay.document.library.kernel.antivirus.AntivirusScanner;
 import com.liferay.document.library.kernel.antivirus.AntivirusScannerException;
@@ -159,7 +157,7 @@ public class AsyncAntivirusDLStoreTest {
 			"0 0/1 * * * ?", 1, true,
 			() -> {
 				_messageBus.sendMessage(
-					AntivirusAsyncDestinationNames.ANTIVIRUS,
+					"liferay/antivirus",
 					new Message() {
 						{
 							put("companyId", 0);
@@ -479,6 +477,8 @@ public class AsyncAntivirusDLStoreTest {
 
 	@Test
 	public void testSchedule() throws Exception {
+		_testScheduleWithExhaustedRetries();
+
 		AtomicInteger firedEventProcessingError = new AtomicInteger();
 
 		_registerService(
@@ -632,18 +632,13 @@ public class AsyncAntivirusDLStoreTest {
 				ServiceReference<?>[] serviceReferences =
 					_bundleContext.getServiceReferences(
 						DynamicMBean.class.getName(),
-						"(component.name=" +
-							"com.liferay.antivirus.async.store.jmx." +
-								"AntivirusAsyncStatisticsManager)");
+						"(jmx.objectname.cache.key=AntivirusAsyncStatistics)");
 
-				AntivirusAsyncStatisticsManagerMBean
-					antivirusAsyncStatisticsManagerMBean =
-						(AntivirusAsyncStatisticsManagerMBean)
-							_bundleContext.getService(serviceReferences[0]);
+				DynamicMBean dynamicMBean =
+					(DynamicMBean)_bundleContext.getService(
+						serviceReferences[0]);
 
-				Assert.assertNotNull(antivirusAsyncStatisticsManagerMBean);
-
-				antivirusAsyncStatisticsManagerMBean.refresh();
+				dynamicMBean.invoke("refresh", new Object[0], new String[0]);
 
 				int count = 100;
 
@@ -655,20 +650,18 @@ public class AsyncAntivirusDLStoreTest {
 
 				Assert.assertEquals(count, firedEventPrepare.get());
 				Assert.assertEquals(
-					firedEventProcessingError.get(),
-					antivirusAsyncStatisticsManagerMBean.
-						getProcessingErrorCount());
+					Long.valueOf(firedEventProcessingError.get()),
+					dynamicMBean.getAttribute("ProcessingErrorCount"));
 				Assert.assertEquals(
-					firedEventSizeExceeded.get(),
-					antivirusAsyncStatisticsManagerMBean.
-						getSizeExceededCount());
+					Long.valueOf(firedEventSizeExceeded.get()),
+					dynamicMBean.getAttribute("SizeExceededCount"));
 				Assert.assertEquals(
-					firedEventSuccess.get() + firedEventVirusFound.get(),
-					antivirusAsyncStatisticsManagerMBean.
-						getTotalScannedCount());
+					Long.valueOf(
+						firedEventSuccess.get() + firedEventVirusFound.get()),
+					dynamicMBean.getAttribute("TotalScannedCount"));
 				Assert.assertEquals(
-					firedEventVirusFound.get(),
-					antivirusAsyncStatisticsManagerMBean.getVirusFoundCount());
+					Long.valueOf(firedEventVirusFound.get()),
+					dynamicMBean.getAttribute("VirusFoundCount"));
 			});
 	}
 
@@ -771,7 +764,7 @@ public class AsyncAntivirusDLStoreTest {
 
 	private SafeCloseable _sync() {
 		Destination destination = MessageBusUtil.getDestination(
-			AntivirusAsyncDestinationNames.ANTIVIRUS);
+			"liferay/antivirus");
 
 		Object originalNoticeableThreadPoolExecutor =
 			ReflectionTestUtil.getAndSetFieldValue(
@@ -875,6 +868,67 @@ public class AsyncAntivirusDLStoreTest {
 								dlFileEntry.getCompanyId(),
 								dlFileEntry.getDataRepositoryId(),
 								dlFileEntry.getName())));
+				});
+		}
+	}
+
+	private void _testScheduleWithExhaustedRetries() throws Exception {
+		AtomicInteger scansCount = new AtomicInteger();
+
+		try (SafeCloseable safeCloseable = _registerService(
+				AntivirusScanner.class,
+				new MockAntivirusScanner(
+					() -> {
+						scansCount.incrementAndGet();
+
+						throw new AntivirusScannerException(
+							AntivirusScannerException.PROCESS_FAILURE);
+					}),
+				null)) {
+
+			_withAsyncAntivirusConfiguration(
+				"0 0/1 * * * ?", 1, true,
+				() -> {
+					DLFolder dlFolder = DLTestUtil.addDLFolder(
+						_group.getGroupId());
+
+					DLTestUtil.addDLFileEntry(dlFolder.getFolderId());
+					DLTestUtil.addDLFileEntry(dlFolder.getFolderId());
+
+					Object antivirusAsyncRetryScheduler =
+						_getAntivirusAsyncRetryScheduler();
+
+					Map<String, Message> messages =
+						ReflectionTestUtil.getFieldValue(
+							antivirusAsyncRetryScheduler, "_messages");
+
+					Assert.assertEquals(
+						messages.toString(), 2, messages.size());
+
+					for (Message message : messages.values()) {
+						message.put("retriesCount", 5);
+						message.put("retryTime", 0L);
+					}
+
+					ServiceRegistration<SchedulerJobConfiguration>
+						serviceRegistration = ReflectionTestUtil.getFieldValue(
+							antivirusAsyncRetryScheduler,
+							"_serviceRegistration");
+
+					SchedulerJobConfiguration schedulerJobConfiguration =
+						_bundleContext.getService(
+							serviceRegistration.getReference());
+
+					UnsafeRunnable<Exception> jobExecutorUnsafeRunnable =
+						schedulerJobConfiguration.
+							getJobExecutorUnsafeRunnable();
+
+					jobExecutorUnsafeRunnable.run();
+
+					Assert.assertEquals(
+						messages.toString(), 1, messages.size());
+
+					Assert.assertEquals(3, scansCount.get());
 				});
 		}
 	}

@@ -17,7 +17,7 @@ import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.json.JSONUtil;
 import com.liferay.portal.kernel.license.util.App;
-import com.liferay.portal.kernel.license.util.LicenseManagerUtil;
+import com.liferay.portal.kernel.license.util.EntitlementManagerUtil;
 import com.liferay.portal.kernel.test.ReflectionTestUtil;
 import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
@@ -26,6 +26,7 @@ import com.liferay.portal.kernel.test.util.FeatureFlagTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.LinkedHashMapBuilder;
+import com.liferay.portal.test.rule.FeatureFlag;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
@@ -102,13 +103,28 @@ public class ViewAllSectionDisplayContextTest
 			additionalAPIURLParameters.contains("&search=test-query"));
 	}
 
+	@FeatureFlag("LPD-103654")
+	@Test
+	@TestInfo("LPD-118526")
+	public void testGetAdditionalAPIURLParametersWithSubscriptionsEnabled()
+		throws Exception {
+
+		String additionalAPIURLParameters = ReflectionTestUtil.invoke(
+			getSectionDisplayContext(getMockHttpServletRequest()),
+			"getAdditionalAPIURLParameters", new Class<?>[0]);
+
+		Assert.assertTrue(
+			additionalAPIURLParameters.contains(
+				",systemProperties.subscribedObjectEntryFolderBrief&"));
+	}
+
 	@Test
 	@TestInfo("LPD-87118")
 	public void testGetBulkActionDropdownItems() throws Exception {
 		List<FDSActionDropdownItem> bulkActionDropdownItems =
 			getBulkActionDropdownItems();
 
-		if (LicenseManagerUtil.isAppEnabled(App.CMP)) {
+		if (EntitlementManagerUtil.isAppEnabled(App.CMP)) {
 			FrontendDataSetTestUtil.assertFDSActionDropdownItem(
 				"archive", "add-assets-to-project", "Add Assets to Project",
 				"post", bulkActionDropdownItems.remove(9));

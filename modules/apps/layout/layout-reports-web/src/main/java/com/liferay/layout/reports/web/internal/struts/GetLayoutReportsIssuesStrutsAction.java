@@ -26,6 +26,7 @@ import com.liferay.portal.kernel.service.permission.LayoutPermissionUtil;
 import com.liferay.portal.kernel.servlet.ServletResponseUtil;
 import com.liferay.portal.kernel.struts.StrutsAction;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
+import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.DateFormatFactoryUtil;
 import com.liferay.portal.kernel.util.HttpComponentsUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
@@ -60,18 +61,19 @@ public class GetLayoutReportsIssuesStrutsAction implements StrutsAction {
 			HttpServletResponse httpServletResponse)
 		throws Exception {
 
+		httpServletResponse.setContentType(ContentTypes.APPLICATION_JSON);
+
+		long groupId = ParamUtil.getLong(httpServletRequest, "groupId");
+
 		ThemeDisplay themeDisplay =
 			(ThemeDisplay)httpServletRequest.getAttribute(
 				WebKeys.THEME_DISPLAY);
 
+		Layout layout = themeDisplay.getLayout();
 		Locale locale = themeDisplay.getLocale();
 
-		ResourceBundle resourceBundle = ResourceBundleUtil.getBundle(
-			locale, getClass());
-
-		if (!_hasViewPermission(
-				themeDisplay.getLayout(),
-				themeDisplay.getPermissionChecker())) {
+		if ((groupId != layout.getGroupId()) ||
+			!_hasViewPermission(layout, themeDisplay.getPermissionChecker())) {
 
 			_log.error("You do not have permissions to access this app");
 
@@ -85,9 +87,10 @@ public class GetLayoutReportsIssuesStrutsAction implements StrutsAction {
 			return null;
 		}
 
-		try {
-			long groupId = ParamUtil.getLong(httpServletRequest, "groupId");
+		ResourceBundle resourceBundle = ResourceBundleUtil.getBundle(
+			locale, getClass());
 
+		try {
 			Group group = _groupLocalService.fetchGroup(groupId);
 
 			if (group == null) {

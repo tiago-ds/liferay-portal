@@ -20,6 +20,7 @@ import com.liferay.journal.model.JournalArticle;
 import com.liferay.journal.service.JournalArticleLocalService;
 import com.liferay.journal.test.util.JournalTestUtil;
 import com.liferay.portal.kernel.model.Group;
+import com.liferay.portal.kernel.template.TemplateConstants;
 import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
@@ -61,6 +62,7 @@ public class DepotEntryJournalArticleStagingTest {
 	@Before
 	public void setUp() throws Exception {
 		_liveDepotEntry = _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			HashMapBuilder.put(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()
 			).build(),
@@ -141,7 +143,10 @@ public class DepotEntryJournalArticleStagingTest {
 					DDMTemplate ddmTemplate = DDMTemplateTestUtil.addTemplate(
 						stagingDepotEntry.getGroupId(),
 						ddmStructure.getStructureId(),
-						_portal.getClassNameId(JournalArticle.class));
+						_portal.getClassNameId(JournalArticle.class),
+						TemplateConstants.LANG_TYPE_FTL,
+						RandomTestUtil.randomString(),
+						LocaleUtil.getSiteDefault());
 
 					DepotStagingTestUtil.publishLayouts(
 						stagingDepotEntry.getGroup(),

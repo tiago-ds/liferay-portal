@@ -17,7 +17,6 @@ import com.liferay.object.definition.setting.builder.ObjectDefinitionSettingBuil
 import com.liferay.object.model.ObjectDefinition;
 import com.liferay.object.model.ObjectEntry;
 import com.liferay.object.service.ObjectEntryLocalServiceUtil;
-import com.liferay.object.service.ObjectEntryService;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.editor.configuration.EditorConfiguration;
@@ -225,6 +224,7 @@ public class ViewAssetDisplayContextTest extends BaseDisplayContextTestCase {
 			role.getRoleId(), new String[] {ActionKeys.VIEW});
 
 		DepotEntry depotEntry = _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			Collections.singletonMap(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()),
 			null, DepotConstants.TYPE_ASSET_LIBRARY,
@@ -349,9 +349,6 @@ public class ViewAssetDisplayContextTest extends BaseDisplayContextTestCase {
 
 	@Inject
 	private JSONFactory _jsonFactory;
-
-	@Inject
-	private ObjectEntryService _objectEntryService;
 
 	@Inject
 	private ResourcePermissionLocalService _resourcePermissionLocalService;

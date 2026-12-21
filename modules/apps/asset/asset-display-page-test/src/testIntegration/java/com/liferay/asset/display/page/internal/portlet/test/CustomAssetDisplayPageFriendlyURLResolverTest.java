@@ -6,15 +6,12 @@
 package com.liferay.asset.display.page.internal.portlet.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
-import com.liferay.depot.constants.DepotConstants;
-import com.liferay.depot.model.DepotEntry;
-import com.liferay.depot.service.DepotEntryGroupRelLocalService;
-import com.liferay.depot.service.DepotEntryLocalService;
 import com.liferay.layout.display.page.LayoutDisplayPageObjectProvider;
 import com.liferay.layout.display.page.LayoutDisplayPageProvider;
 import com.liferay.layout.display.page.LayoutDisplayPageProviderRegistry;
 import com.liferay.layout.page.template.model.LayoutPageTemplateEntry;
 import com.liferay.layout.page.template.test.util.DisplayPageTemplateTestUtil;
+import com.liferay.layout.test.util.DesignLibraryTestUtil;
 import com.liferay.object.constants.ObjectDefinitionConstants;
 import com.liferay.object.constants.ObjectEntryFolderConstants;
 import com.liferay.object.constants.ObjectFieldConstants;
@@ -56,9 +53,7 @@ import java.io.Serializable;
 
 import java.lang.reflect.Method;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.List;
 import java.util.Map;
 
 import org.junit.Assert;
@@ -142,7 +137,7 @@ public class CustomAssetDisplayPageFriendlyURLResolverTest {
 
 	@FeatureFlag("LPD-57283")
 	@Test
-	@TestInfo({"LPD-104244", "LPD-107030"})
+	@TestInfo({"LPD-104244", "LPD-107030", "LPD-119204", "LPD-119207"})
 	public void testGetLayoutDisplayPageObjectProviderLayout()
 		throws Exception {
 
@@ -150,30 +145,21 @@ public class CustomAssetDisplayPageFriendlyURLResolverTest {
 			TestPropsValues.getCompanyId(), true, "LPD-57283");
 
 		_testGetLayoutDisplayPageObjectProviderLayout();
+		_testGetLayoutDisplayPageObjectProviderLayoutWhenDesignLibraryGroup();
 		_testGetLayoutDisplayPageObjectProviderLayoutWhenDisconnected();
+		_testGetLayoutDisplayPageObjectProviderLayoutWhenLayoutPageTemplateEntryIsDraft();
 		_testGetLayoutDisplayPageObjectProviderLayoutWhenVirtualLayout();
 	}
 
-	private DepotEntry _addDesignLibraryDepotEntry() throws Exception {
-		DepotEntry depotEntry = _depotEntryLocalService.addDepotEntry(
-			RandomTestUtil.randomLocaleStringMap(),
-			RandomTestUtil.randomLocaleStringMap(),
-			DepotConstants.TYPE_DESIGN_LIBRARY,
-			ServiceContextTestUtil.getServiceContext());
-
-		_depotEntries.add(depotEntry);
-
-		return depotEntry;
-	}
-
-	private Layout _addDisplayPageTemplateLayout(long groupId, String name)
+	private Layout _addDisplayPageTemplateLayout(
+			long groupId, String name, int status)
 		throws Exception {
 
 		LayoutPageTemplateEntry layoutPageTemplateEntry =
 			DisplayPageTemplateTestUtil.addDisplayPageTemplate(
 				groupId,
 				_portal.getClassNameId(_objectDefinition.getClassName()), null,
-				false, null, name, WorkflowConstants.STATUS_APPROVED);
+				false, null, name, status);
 
 		return _layoutLocalService.getLayout(layoutPageTemplateEntry.getPlid());
 	}
@@ -191,11 +177,11 @@ public class CustomAssetDisplayPageFriendlyURLResolverTest {
 	}
 
 	private void _assertLayout(
-			Layout expectedLayout, String layoutFriendlyURL,
+			Layout expectedLayout, long groupId, String layoutFriendlyURL,
 			ObjectEntry objectEntry)
 		throws Exception {
 
-		Layout layout = _getLayout(layoutFriendlyURL, objectEntry);
+		Layout layout = _getLayout(groupId, layoutFriendlyURL, objectEntry);
 
 		if (expectedLayout == null) {
 			Assert.assertNull(layout);
@@ -206,12 +192,13 @@ public class CustomAssetDisplayPageFriendlyURLResolverTest {
 		Assert.assertEquals(expectedLayout.getPlid(), layout.getPlid());
 	}
 
-	private Layout _getLayout(String layoutFriendlyURL, ObjectEntry objectEntry)
+	private Layout _getLayout(
+			long groupId, String layoutFriendlyURL, ObjectEntry objectEntry)
 		throws Exception {
 
 		LayoutFriendlyURLComposite layoutFriendlyURLComposite =
 			_friendlyURLResolver.getLayoutFriendlyURLComposite(
-				TestPropsValues.getCompanyId(), _group.getGroupId(), false,
+				TestPropsValues.getCompanyId(), groupId, false,
 				StringBundler.concat(
 					_friendlyURLResolver.getURLSeparator(),
 					layoutFriendlyURL.substring(1), StringPool.SLASH,
@@ -250,24 +237,42 @@ public class CustomAssetDisplayPageFriendlyURLResolverTest {
 
 		ObjectEntry objectEntry = _addObjectEntry();
 
-		DepotEntry depotEntry = _addDesignLibraryDepotEntry();
-
-		_depotEntryGroupRelLocalService.addDepotEntryGroupRel(
-			depotEntry.getDepotEntryId(), _group.getGroupId());
+		Group designLibraryGroup = DesignLibraryTestUtil.addDesignLibraryGroup(
+			_group.getGroupId(), true);
 
 		String name = RandomTestUtil.randomString();
 
 		Layout designLibraryLayout = _addDisplayPageTemplateLayout(
-			depotEntry.getGroupId(), name);
+			designLibraryGroup.getGroupId(), name,
+			WorkflowConstants.STATUS_APPROVED);
 
 		String layoutFriendlyURL = designLibraryLayout.getFriendlyURL();
 
-		_assertLayout(designLibraryLayout, layoutFriendlyURL, objectEntry);
+		_assertLayout(
+			designLibraryLayout, _group.getGroupId(), layoutFriendlyURL,
+			objectEntry);
 
 		Layout layout = _addDisplayPageTemplateLayout(
-			_group.getGroupId(), name);
+			_group.getGroupId(), name, WorkflowConstants.STATUS_APPROVED);
 
-		_assertLayout(layout, layoutFriendlyURL, objectEntry);
+		_assertLayout(
+			layout, _group.getGroupId(), layoutFriendlyURL, objectEntry);
+	}
+
+	private void _testGetLayoutDisplayPageObjectProviderLayoutWhenDesignLibraryGroup()
+		throws Exception {
+
+		Group designLibraryGroup = DesignLibraryTestUtil.addDesignLibraryGroup(
+			_group.getGroupId(), false);
+		ObjectEntry objectEntry = _addObjectEntry();
+
+		Layout designLibraryLayout = _addDisplayPageTemplateLayout(
+			designLibraryGroup.getGroupId(), RandomTestUtil.randomString(),
+			WorkflowConstants.STATUS_APPROVED);
+
+		_assertLayout(
+			null, designLibraryGroup.getGroupId(),
+			designLibraryLayout.getFriendlyURL(), objectEntry);
 	}
 
 	private void _testGetLayoutDisplayPageObjectProviderLayoutWhenDisconnected()
@@ -275,42 +280,82 @@ public class CustomAssetDisplayPageFriendlyURLResolverTest {
 
 		ObjectEntry objectEntry = _addObjectEntry();
 
-		DepotEntry depotEntry = _addDesignLibraryDepotEntry();
+		Group designLibraryGroup = DesignLibraryTestUtil.addDesignLibraryGroup(
+			_group.getGroupId(), false);
 
 		Layout designLibraryLayout = _addDisplayPageTemplateLayout(
-			depotEntry.getGroupId(), RandomTestUtil.randomString());
+			designLibraryGroup.getGroupId(), RandomTestUtil.randomString(),
+			WorkflowConstants.STATUS_APPROVED);
 
-		_assertLayout(null, designLibraryLayout.getFriendlyURL(), objectEntry);
+		_assertLayout(
+			null, _group.getGroupId(), designLibraryLayout.getFriendlyURL(),
+			objectEntry);
+	}
+
+	private void _testGetLayoutDisplayPageObjectProviderLayoutWhenLayoutPageTemplateEntryIsDraft()
+		throws Exception {
+
+		Group approvedDesignLibraryGroup =
+			DesignLibraryTestUtil.addDesignLibraryGroup(
+				_group.getGroupId(), true);
+		Group draftDesignLibraryGroup =
+			DesignLibraryTestUtil.addDesignLibraryGroup(
+				_group.getGroupId(), true);
+
+		String name = RandomTestUtil.randomString();
+
+		_addDisplayPageTemplateLayout(
+			_group.getGroupId(), name, WorkflowConstants.STATUS_DRAFT);
+		_addDisplayPageTemplateLayout(
+			draftDesignLibraryGroup.getGroupId(), name,
+			WorkflowConstants.STATUS_DRAFT);
+
+		Layout approvedDesignLibraryLayout = _addDisplayPageTemplateLayout(
+			approvedDesignLibraryGroup.getGroupId(), name,
+			WorkflowConstants.STATUS_APPROVED);
+
+		ObjectEntry objectEntry = _addObjectEntry();
+
+		_assertLayout(
+			approvedDesignLibraryLayout, _group.getGroupId(),
+			approvedDesignLibraryLayout.getFriendlyURL(), objectEntry);
+
+		Layout draftDesignLibraryLayout = _addDisplayPageTemplateLayout(
+			draftDesignLibraryGroup.getGroupId(), RandomTestUtil.randomString(),
+			WorkflowConstants.STATUS_DRAFT);
+
+		_assertLayout(
+			null, _group.getGroupId(),
+			draftDesignLibraryLayout.getFriendlyURL(), objectEntry);
+
+		Layout draftLayout = _addDisplayPageTemplateLayout(
+			_group.getGroupId(), RandomTestUtil.randomString(),
+			WorkflowConstants.STATUS_DRAFT);
+
+		_assertLayout(
+			null, _group.getGroupId(), draftLayout.getFriendlyURL(),
+			objectEntry);
 	}
 
 	private void _testGetLayoutDisplayPageObjectProviderLayoutWhenVirtualLayout()
 		throws Exception {
 
-		DepotEntry depotEntry = _addDesignLibraryDepotEntry();
+		Group designLibraryGroup = DesignLibraryTestUtil.addDesignLibraryGroup(
+			_group.getGroupId(), true);
 		ObjectEntry objectEntry = _addObjectEntry();
 
-		_depotEntryGroupRelLocalService.addDepotEntryGroupRel(
-			depotEntry.getDepotEntryId(), _group.getGroupId());
-
 		Layout designLibraryLayout = _addDisplayPageTemplateLayout(
-			depotEntry.getGroupId(), RandomTestUtil.randomString());
+			designLibraryGroup.getGroupId(), RandomTestUtil.randomString(),
+			WorkflowConstants.STATUS_APPROVED);
 
 		Layout layout = _getLayout(
-			designLibraryLayout.getFriendlyURL(), objectEntry);
+			_group.getGroupId(), designLibraryLayout.getFriendlyURL(),
+			objectEntry);
 
 		Assert.assertTrue(layout instanceof VirtualLayout);
 		Assert.assertEquals(designLibraryLayout.getPlid(), layout.getPlid());
 		Assert.assertEquals(_group.getGroupId(), layout.getGroupId());
 	}
-
-	@DeleteAfterTestRun
-	private final List<DepotEntry> _depotEntries = new ArrayList<>();
-
-	@Inject
-	private DepotEntryGroupRelLocalService _depotEntryGroupRelLocalService;
-
-	@Inject
-	private DepotEntryLocalService _depotEntryLocalService;
 
 	@Inject(
 		filter = "component.name=com.liferay.asset.display.page.internal.portlet.CustomAssetDisplayPageFriendlyURLResolver"

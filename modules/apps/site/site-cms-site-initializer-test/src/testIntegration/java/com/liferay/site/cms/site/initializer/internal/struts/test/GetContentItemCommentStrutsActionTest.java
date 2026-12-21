@@ -41,6 +41,7 @@ import com.liferay.portal.kernel.service.ResourcePermissionLocalService;
 import com.liferay.portal.kernel.service.RoleLocalService;
 import com.liferay.portal.kernel.service.UserLocalService;
 import com.liferay.portal.kernel.struts.StrutsAction;
+import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.context.ContextUserReplace;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
@@ -49,6 +50,7 @@ import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
+import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.WebKeys;
@@ -82,6 +84,7 @@ public class GetContentItemCommentStrutsActionTest {
 			PermissionCheckerMethodTestRule.INSTANCE);
 
 	@Test
+	@TestInfo("LPD-119854")
 	public void testExecute() throws Exception {
 		DepotEntry depotEntry = _addDepotEntry();
 
@@ -114,6 +117,8 @@ public class GetContentItemCommentStrutsActionTest {
 		User user3 = UserTestUtil.addCompanyAdminUser(company);
 
 		_testExecute(layout, objectEntry, false, false, user3);
+
+		_testExecuteWithJSONContentType();
 	}
 
 	@Test
@@ -124,8 +129,10 @@ public class GetContentItemCommentStrutsActionTest {
 
 		Comment comment = _addComment(depotEntry, objectEntry);
 
-		JSONArray jsonArray = _execute(
-			_addLayout(), objectEntry, _addUser(objectEntry, ActionKeys.VIEW));
+		JSONArray jsonArray = _jsonFactory.createJSONArray(
+			_execute(
+				_addLayout(), objectEntry,
+				_addUser(objectEntry, ActionKeys.VIEW)));
 
 		JSONObject jsonObject = jsonArray.getJSONObject(0);
 
@@ -133,6 +140,15 @@ public class GetContentItemCommentStrutsActionTest {
 			comment.getCommentId(), jsonObject.getLong("commentId"));
 
 		Assert.assertEquals(jsonArray.toString(), 1, jsonArray.length());
+	}
+
+	@Test
+	public void testExecuteWithoutComments() throws Exception {
+		Assert.assertEquals(
+			"[]",
+			_execute(
+				_addLayout(), _addObjectEntry(_addDepotEntry()),
+				TestPropsValues.getUser()));
 	}
 
 	@Test
@@ -183,6 +199,7 @@ public class GetContentItemCommentStrutsActionTest {
 
 	private DepotEntry _addDepotEntry() throws Exception {
 		return _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			HashMapBuilder.put(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()
 			).build(),
@@ -265,7 +282,16 @@ public class GetContentItemCommentStrutsActionTest {
 		return user;
 	}
 
-	private JSONArray _execute(
+	private String _execute(Layout layout, ObjectEntry objectEntry, User user)
+		throws Exception {
+
+		MockHttpServletResponse mockHttpServletResponse = _executeAction(
+			layout, objectEntry, user);
+
+		return mockHttpServletResponse.getContentAsString();
+	}
+
+	private MockHttpServletResponse _executeAction(
 			Layout layout, ObjectEntry objectEntry, User user)
 		throws Exception {
 
@@ -306,8 +332,7 @@ public class GetContentItemCommentStrutsActionTest {
 				mockHttpServletRequest, mockHttpServletResponse);
 		}
 
-		return _jsonFactory.createJSONArray(
-			mockHttpServletResponse.getContentAsString());
+		return mockHttpServletResponse;
 	}
 
 	private void _testExecute(
@@ -315,7 +340,8 @@ public class GetContentItemCommentStrutsActionTest {
 			boolean thumbUp, User user)
 		throws Exception {
 
-		JSONArray jsonArray = _execute(layout, objectEntry, user);
+		JSONArray jsonArray = _jsonFactory.createJSONArray(
+			_execute(layout, objectEntry, user));
 
 		JSONObject jsonObject = jsonArray.getJSONObject(0);
 
@@ -326,6 +352,30 @@ public class GetContentItemCommentStrutsActionTest {
 		Assert.assertEquals(thumbUp, jsonObject.getBoolean("thumbUp"));
 
 		Assert.assertEquals(jsonArray.toString(), 1, jsonArray.length());
+	}
+
+	private void _testExecuteWithJSONContentType() throws Exception {
+		DepotEntry depotEntry = _addDepotEntry();
+
+		ObjectEntry objectEntry = _addObjectEntry(depotEntry);
+
+		Layout layout = _addLayout();
+
+		MockHttpServletResponse mockHttpServletResponse = _executeAction(
+			layout, objectEntry, TestPropsValues.getUser());
+
+		Assert.assertEquals(
+			ContentTypes.APPLICATION_JSON,
+			mockHttpServletResponse.getContentType());
+
+		_addComment(depotEntry, objectEntry);
+
+		mockHttpServletResponse = _executeAction(
+			layout, objectEntry, TestPropsValues.getUser());
+
+		Assert.assertEquals(
+			ContentTypes.APPLICATION_JSON,
+			mockHttpServletResponse.getContentType());
 	}
 
 	@Inject

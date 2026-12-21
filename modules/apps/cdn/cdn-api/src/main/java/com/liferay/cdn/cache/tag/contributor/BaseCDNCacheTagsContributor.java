@@ -6,6 +6,7 @@
 package com.liferay.cdn.cache.tag.contributor;
 
 import com.liferay.cdn.cache.tag.CDNCacheTagBuilder;
+import com.liferay.cdn.manager.CDNPurgeMode;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.model.BaseModel;
 import com.liferay.portal.kernel.model.GroupedModel;
@@ -23,10 +24,24 @@ public abstract class BaseCDNCacheTagsContributor<T extends BaseModel<T>>
 			CDNCacheTagBuilder cdnCacheTagBuilder, T model, T originalModel)
 		throws PortalException {
 
+		if (originalModel == null) {
+			return;
+		}
+
 		T currentModel = (model != null) ? model : originalModel;
 
 		cdnCacheTagBuilder.add(
 			getClassName(currentModel), getClassPK(currentModel));
+	}
+
+	@Override
+	public CDNPurgeMode getCDNPurgeMode(T model, T originalModel) {
+		if (!isPublished(model) && !isPublished(originalModel)) {
+			return CDNPurgeMode.SKIP;
+		}
+
+		return CDNCacheTagsContributor.super.getCDNPurgeMode(
+			model, originalModel);
 	}
 
 	@Override
@@ -57,6 +72,10 @@ public abstract class BaseCDNCacheTagsContributor<T extends BaseModel<T>>
 
 	protected long getClassPK(T model) {
 		return (Long)model.getPrimaryKeyObj();
+	}
+
+	protected boolean isPublished(T model) {
+		return true;
 	}
 
 }

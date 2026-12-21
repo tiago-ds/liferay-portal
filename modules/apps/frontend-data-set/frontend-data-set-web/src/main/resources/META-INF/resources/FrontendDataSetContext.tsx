@@ -80,16 +80,27 @@ export interface IFrontendDataSetContext {
 	onViewChange: (viewName: string) => void;
 	openModal: Function;
 	openSidePanel: Function;
+	patchItem: (
+		item: any,
+		patch: object,
+		options?: {silent?: boolean}
+	) => Promise<any>;
 	portletId?: string;
 	requestPage?: (
 		page: number,
-		signal?: AbortSignal
+		signal?: AbortSignal,
+		pageSize?: number
 	) => Promise<IDataSetPageData>;
 	saveDataSetUserConfigurationURL?: string;
 	searchAsYouType: boolean;
 	searchParam?: string;
 	searchSuggestionsEnabled: boolean;
 	searching: boolean;
+	selectItems: (
+		value: any,
+		forceSingleSelection?: boolean,
+		selectedItem?: any
+	) => void;
 	selectable?: boolean;
 	selectedItems?: Array<any>;
 	selectedItemsKey: string;
@@ -144,6 +155,7 @@ const FrontendDataSetContext = React.createContext({
 	openSidePanel: () => {},
 	searchAsYouType: false,
 	searchSuggestionsEnabled: false,
+	selectItems: () => {},
 	selectable: false,
 	selectedItems: [],
 	selectedItemsValue: [],

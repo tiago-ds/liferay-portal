@@ -289,6 +289,13 @@ public class ListTypeDefinitionLocalServiceImpl
 				existingListTypeEntry =
 					_listTypeEntryPersistence.fetchByPrimaryKey(
 						listTypeEntry.getListTypeEntryId());
+
+				if ((existingListTypeEntry != null) &&
+					(existingListTypeEntry.getListTypeDefinitionId() !=
+						listTypeDefinitionId)) {
+
+					existingListTypeEntry = null;
+				}
 			}
 
 			if ((existingListTypeEntry == null) &&
@@ -311,7 +318,8 @@ public class ListTypeDefinitionLocalServiceImpl
 				_listTypeEntryLocalService.addListTypeEntry(
 					listTypeEntry.getExternalReferenceCode(), userId,
 					listTypeDefinitionId, listTypeEntry.getKey(),
-					listTypeEntry.getNameMap(), listTypeEntry.isSystem());
+					listTypeEntry.getNameMap(), listTypeEntry.getPriority(),
+					listTypeEntry.isSystem());
 
 				continue;
 			}
@@ -319,7 +327,7 @@ public class ListTypeDefinitionLocalServiceImpl
 			_listTypeEntryLocalService.updateListTypeEntry(
 				listTypeEntry.getExternalReferenceCode(),
 				existingListTypeEntry.getListTypeEntryId(),
-				listTypeEntry.getNameMap());
+				listTypeEntry.getNameMap(), listTypeEntry.getPriority());
 
 			existingListTypeEntries.removeIf(
 				listTypeEntry1 -> StringUtil.equals(

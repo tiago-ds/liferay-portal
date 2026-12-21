@@ -19,6 +19,12 @@ public interface Rels {
 	public static final String ACCOUNT_LIFECYCLE_ACCOUNTS =
 		"account-lifecycle-accounts";
 
+	public static final String ACCOUNT_LIFECYCLE_METRIC =
+		"account-lifecycle-metric";
+
+	public static final String ACCOUNT_LIFECYCLE_METRICS =
+		"account-lifecycle-metrics";
+
 	public static final String ACCOUNT_LIFECYCLE_NEW_ACCOUNTS =
 		"account-lifecycle-new-accounts";
 
@@ -121,12 +127,25 @@ public interface Rels {
 
 	public static final String CHANNELS = "channels";
 
+	public static final String CONNECTOR = "connector";
+
+	public static final String CONNECTORS = "connectors";
+
 	public static final String CSV_INDIVIDUALS = "csv-individuals";
 
 	public static final String DATA_SOURCE = "data-source";
 
+	public static final String DATA_SOURCE_AUTHORIZATION_CODE =
+		"data-source-authorization-code";
+
+	public static final String DATA_SOURCE_AUTHORIZATION_URL =
+		"data-source-authorization-url";
+
 	public static final String DATA_SOURCE_CHANNEL_CONNECTED =
 		"data-sources-connected";
+
+	public static final String DATA_SOURCE_CONNECTION_TESTS =
+		"data-source-connection-tests";
 
 	public static final String DATA_SOURCE_DISCONNECT =
 		"data-source-disconnect";
@@ -134,7 +153,11 @@ public interface Rels {
 	public static final String DATA_SOURCE_DISCONNECT_ALL =
 		"data-source-disconnect-all";
 
+	public static final String DATA_SOURCE_ENTITIES = "data-source-entities";
+
 	public static final String DATA_SOURCE_FIELDS = "data-source-fields";
+
+	public static final String DATA_SOURCE_INPUTS = "data-source-inputs";
 
 	public static final String DATA_SOURCE_METRICS_ACCOUNTS_COUNT =
 		"data-source-metrics-accounts-count";
@@ -174,6 +197,8 @@ public interface Rels {
 	public static final String FIELD_NAMES = "field-names";
 
 	public static final String FIELDS = "fields";
+
+	public static final String G2_PRODUCTS = "g2-products";
 
 	public static final String IDENTITIES_COUNT = "identities-count";
 

@@ -26,6 +26,7 @@ import com.liferay.portal.kernel.service.GroupLocalServiceUtil;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
+import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
@@ -80,8 +81,6 @@ public class DepotEntryFileEntryFriendlyURLTest {
 
 			_depotEntryLocalService.deleteDepotEntry(_stagingDepotEntry);
 		}
-
-		_depotEntryLocalService.deleteDepotEntry(_liveDepotEntry);
 	}
 
 	@Test
@@ -407,7 +406,7 @@ public class DepotEntryFileEntryFriendlyURLTest {
 		FileEntry fileEntry = _dlAppLocalService.addFileEntry(
 			null, TestPropsValues.getUserId(), _stagingDepotEntry.getGroupId(),
 			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
-			StringUtil.randomString(), ContentTypes.IMAGE_JPEG,
+			StringUtil.randomString(), ContentTypes.APPLICATION_OCTET_STREAM,
 			StringUtil.randomString(), "urltitle", StringUtil.randomString(),
 			StringUtil.randomString(), RandomTestUtil.randomBytes(), null, null,
 			null, serviceContext);
@@ -419,9 +418,10 @@ public class DepotEntryFileEntryFriendlyURLTest {
 
 		DLAppServiceUtil.updateFileEntry(
 			fileEntry.getFileEntryId(), StringPool.BLANK,
-			ContentTypes.IMAGE_JPEG, fileEntry.getTitle(), "modifiedurltitle",
-			StringPool.BLANK, StringPool.BLANK, DLVersionNumberIncrease.MINOR,
-			(byte[])null, null, null, null, serviceContext);
+			ContentTypes.APPLICATION_OCTET_STREAM, fileEntry.getTitle(),
+			"modifiedurltitle", StringPool.BLANK, StringPool.BLANK,
+			DLVersionNumberIncrease.MINOR, (byte[])null, null, null, null,
+			serviceContext);
 
 		DepotStagingTestUtil.publishLayouts(
 			_stagingDepotEntry.getGroup(), liveGroup);
@@ -449,6 +449,7 @@ public class DepotEntryFileEntryFriendlyURLTest {
 
 	private DepotEntry _addDepotEntry() throws Exception {
 		return _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			Collections.singletonMap(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()),
 			Collections.singletonMap(
@@ -475,6 +476,7 @@ public class DepotEntryFileEntryFriendlyURLTest {
 	@Inject
 	private FriendlyURLNormalizer _friendlyURLNormalizer;
 
+	@DeleteAfterTestRun
 	private DepotEntry _liveDepotEntry;
 
 	@Inject

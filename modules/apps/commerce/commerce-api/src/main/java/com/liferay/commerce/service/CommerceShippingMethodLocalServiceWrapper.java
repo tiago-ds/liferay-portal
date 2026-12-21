@@ -43,22 +43,6 @@ public class CommerceShippingMethodLocalServiceWrapper
 	}
 
 	/**
-	 * @deprecated As of Athanasius (7.3.x)
-	 */
-	@Deprecated
-	@Override
-	public com.liferay.commerce.model.CommerceAddressRestriction
-			addCommerceAddressRestriction(
-				long commerceShippingMethodId, long countryId,
-				com.liferay.portal.kernel.service.ServiceContext serviceContext)
-		throws com.liferay.portal.kernel.exception.PortalException {
-
-		return _commerceShippingMethodLocalService.
-			addCommerceAddressRestriction(
-				commerceShippingMethodId, countryId, serviceContext);
-	}
-
-	/**
 	 * Adds the commerce shipping method to the database. Also notifies the appropriate model listeners.
 	 *
 	 * <p>
@@ -81,7 +65,7 @@ public class CommerceShippingMethodLocalServiceWrapper
 	@Override
 	public com.liferay.commerce.model.CommerceShippingMethod
 			addCommerceShippingMethod(
-				long userId, long groupId,
+				String externalReferenceCode, long userId, long groupId,
 				java.util.Map<java.util.Locale, String> nameMap,
 				java.util.Map<java.util.Locale, String> descriptionMap,
 				boolean active, String engineKey, java.io.File imageFile,
@@ -89,8 +73,8 @@ public class CommerceShippingMethodLocalServiceWrapper
 		throws com.liferay.portal.kernel.exception.PortalException {
 
 		return _commerceShippingMethodLocalService.addCommerceShippingMethod(
-			userId, groupId, nameMap, descriptionMap, active, engineKey,
-			imageFile, priority, trackingURL);
+			externalReferenceCode, userId, groupId, nameMap, descriptionMap,
+			active, engineKey, imageFile, priority, trackingURL);
 	}
 
 	/**
@@ -519,4 +503,4 @@ public class CommerceShippingMethodLocalServiceWrapper
 		_commerceShippingMethodLocalService;
 
 }
-// LIFERAY-SERVICE-BUILDER-HASH:-2111938073
+// LIFERAY-SERVICE-BUILDER-HASH:1218199995

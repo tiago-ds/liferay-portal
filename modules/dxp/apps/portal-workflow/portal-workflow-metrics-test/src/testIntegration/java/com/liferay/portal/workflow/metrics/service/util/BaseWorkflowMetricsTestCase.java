@@ -20,7 +20,6 @@ import com.liferay.portal.search.engine.adapter.search.CountSearchResponse;
 import com.liferay.portal.search.query.BooleanQuery;
 import com.liferay.portal.search.query.QueriesUtil;
 import com.liferay.portal.search.test.rule.SearchTestRule;
-import com.liferay.portal.search.test.util.IdempotentRetryAssert;
 import com.liferay.portal.security.script.management.test.rule.ScriptManagementConfigurationTestRule;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
@@ -35,7 +34,6 @@ import com.liferay.portal.workflow.kaleo.service.KaleoTaskLocalService;
 import com.liferay.portal.workflow.manager.WorkflowDefinitionManager;
 
 import java.util.Objects;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import org.junit.After;
@@ -236,22 +234,6 @@ public abstract class BaseWorkflowMetricsTestCase {
 				version));
 	}
 
-	protected void retryAssertCount(
-			Consumer<BooleanQuery> booleanQueryConsumer, long expectedCount,
-			String indexName, String indexType, Object... parameters)
-		throws Exception {
-
-		IdempotentRetryAssert.retryAssert(
-			3, TimeUnit.SECONDS,
-			() -> {
-				assertCount(
-					booleanQueryConsumer, expectedCount, indexName, indexType,
-					parameters);
-
-				return null;
-			});
-	}
-
 	protected void undeployWorkflowDefinition() throws Exception {
 		if (workflowDefinition != null) {
 			workflowDefinitionManager.updateActive(
@@ -278,10 +260,7 @@ public abstract class BaseWorkflowMetricsTestCase {
 			TestPropsValues.getUserId());
 	}
 
-	@Inject(
-		blocking = false,
-		filter = "|(search.engine.impl=Elasticsearch)(search.engine.impl=OpenSearch)"
-	)
+	@Inject(blocking = false)
 	protected SearchEngineAdapter searchEngineAdapter;
 
 	protected WorkflowDefinition workflowDefinition;

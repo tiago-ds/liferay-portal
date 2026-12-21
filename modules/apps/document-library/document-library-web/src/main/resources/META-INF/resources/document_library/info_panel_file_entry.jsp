@@ -151,7 +151,7 @@ long assetClassPK = DLAssetUtil.getAssetClassPK(fileEntry, fileVersion);
 
 									<c:choose>
 										<c:when test="<%= conversions.length > 0 %>">
-											<div class="btn-group-item" data-analytics-external-reference-code="<%= fileEntry.getExternalReferenceCode() %>" data-analytics-file-entry-id="<%= String.valueOf(fileEntry.getFileEntryId()) %>" data-analytics-file-entry-title="<%= HtmlUtil.escapeAttribute(String.valueOf(fileEntry.getTitle())) %>" data-analytics-file-entry-version="<%= String.valueOf(fileEntry.getVersion()) %>">
+											<div class="btn-group-item" data-analytics-external-reference-code="<%= HtmlUtil.escapeAttribute(fileEntry.getExternalReferenceCode()) %>" data-analytics-file-entry-id="<%= String.valueOf(fileEntry.getFileEntryId()) %>" data-analytics-file-entry-title="<%= HtmlUtil.escapeAttribute(String.valueOf(fileEntry.getTitle())) %>" data-analytics-file-entry-version="<%= String.valueOf(fileEntry.getVersion()) %>">
 												<clay:dropdown-menu
 													dropdownItems='<%=
 														new JSPDropdownItemList(pageContext) {
@@ -220,7 +220,7 @@ long assetClassPK = DLAssetUtil.getAssetClassPK(fileEntry, fileVersion);
 									</c:choose>
 								</c:when>
 								<c:otherwise>
-									<div class="btn-group-item" data-analytics-external-reference-code="<%= fileEntry.getExternalReferenceCode() %>" data-analytics-file-entry-id="<%= String.valueOf(fileEntry.getFileEntryId()) %>" data-analytics-file-entry-title="<%= HtmlUtil.escapeAttribute(String.valueOf(fileEntry.getTitle())) %>" data-analytics-file-entry-version="<%= String.valueOf(fileEntry.getVersion()) %>">
+									<div class="btn-group-item" data-analytics-external-reference-code="<%= HtmlUtil.escapeAttribute(fileEntry.getExternalReferenceCode()) %>" data-analytics-file-entry-id="<%= String.valueOf(fileEntry.getFileEntryId()) %>" data-analytics-file-entry-title="<%= HtmlUtil.escapeAttribute(String.valueOf(fileEntry.getTitle())) %>" data-analytics-file-entry-version="<%= String.valueOf(fileEntry.getVersion()) %>">
 										<clay:link
 											displayType="primary"
 											href="<%= DLURLHelperUtil.getDownloadURL(fileEntry, fileVersion, themeDisplay, StringPool.BLANK, true, true, false) %>"
@@ -483,7 +483,7 @@ long assetClassPK = DLAssetUtil.getAssetClassPK(fileEntry, fileVersion);
 
 							<c:if test="<%= ddmFormValues != null %>">
 								<clay:panel
-									displayTitle="<%= HtmlUtil.escape(ddmStructure.getName(locale)) %>"
+									displayTitle="<%= ddmStructure.getName(locale) %>"
 								>
 									<div class="panel-body">
 										<liferay-data-engine:data-layout-renderer

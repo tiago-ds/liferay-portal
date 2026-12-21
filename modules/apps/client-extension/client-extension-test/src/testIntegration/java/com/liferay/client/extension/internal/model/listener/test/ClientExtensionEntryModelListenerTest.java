@@ -16,6 +16,7 @@ import com.liferay.portal.kernel.json.JSONArray;
 import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.json.JSONUtil;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
+import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.util.HashMapDictionaryBuilder;
@@ -25,7 +26,6 @@ import com.liferay.portal.kernel.util.UnicodePropertiesBuilder;
 import com.liferay.portal.security.audit.AuditMessageProcessor;
 import com.liferay.portal.security.audit.event.generators.constants.EventTypes;
 import com.liferay.portal.security.audit.router.configuration.LoggingAuditMessageProcessorConfiguration;
-import com.liferay.portal.test.rule.FeatureFlag;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 
@@ -81,16 +81,8 @@ public class ClientExtensionEntryModelListenerTest {
 	@After
 	public void tearDown() throws Exception {
 		_serviceRegistration.unregister();
-
-		for (ClientExtensionEntry clientExtensionEntry :
-				_clientExtensionEntries) {
-
-			_clientExtensionEntryLocalService.deleteClientExtensionEntry(
-				clientExtensionEntry.getClientExtensionEntryId());
-		}
 	}
 
-	@FeatureFlag("LPD-96921")
 	@Test
 	public void testOnBeforeCreate() throws Exception {
 		PrintStream printStream = System.out;
@@ -331,6 +323,8 @@ public class ClientExtensionEntryModelListenerTest {
 
 	private final List<AuditMessage> _auditMessages =
 		new CopyOnWriteArrayList<>();
+
+	@DeleteAfterTestRun
 	private final List<ClientExtensionEntry> _clientExtensionEntries =
 		new ArrayList<>();
 

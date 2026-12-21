@@ -7,6 +7,7 @@ package com.liferay.headless.admin.site.internal.resource.v1_0;
 
 import com.liferay.client.extension.type.manager.CETManager;
 import com.liferay.exportimport.constants.ExportImportConstants;
+import com.liferay.exportimport.kernel.empty.model.EmptyModelManagerUtil;
 import com.liferay.exportimport.kernel.lar.ExportImportThreadLocal;
 import com.liferay.exportimport.kernel.lar.PortletDataContext;
 import com.liferay.exportimport.vulcan.batch.engine.ExportImportVulcanBatchEngineTaskItemDelegate;
@@ -70,6 +71,7 @@ import com.liferay.portal.kernel.search.filter.BooleanFilter;
 import com.liferay.portal.kernel.search.filter.ExistsFilter;
 import com.liferay.portal.kernel.search.filter.Filter;
 import com.liferay.portal.kernel.search.filter.TermFilter;
+import com.liferay.portal.kernel.search.filter.TermsFilter;
 import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
 import com.liferay.portal.kernel.service.LayoutLocalService;
@@ -101,6 +103,7 @@ import jakarta.ws.rs.core.MultivaluedMap;
 
 import java.io.Serializable;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -261,7 +264,7 @@ public class SitePageResourceImpl
 	public Page<SitePage> getSiteSitePageSitePagesPage(
 			String siteExternalReferenceCode,
 			String sitePageExternalReferenceCode, Boolean flatten,
-			Pagination pagination)
+			Filter filter, Pagination pagination)
 		throws Exception {
 
 		Layout layout = SitePageUtil.getSitePageLayout(
@@ -276,10 +279,53 @@ public class SitePageResourceImpl
 		List<Layout> layouts = null;
 
 		if (GetterUtil.getBoolean(flatten)) {
-			layouts = layout.getAllChildren();
+			layouts = _getDescendantLayouts(layout);
 		}
 		else {
 			layouts = layout.getChildren();
+		}
+
+		if (filter != null) {
+			if (layouts.isEmpty()) {
+				return Page.of(Collections.emptyList(), pagination, 0);
+			}
+
+			TermsFilter termsFilter = new TermsFilter(Field.ENTRY_CLASS_PK);
+
+			for (Layout curLayout : layouts) {
+				termsFilter.addValue(String.valueOf(curLayout.getPlid()));
+			}
+
+			return SearchUtil.search(
+				null,
+				booleanQuery -> {
+					BooleanFilter booleanFilter =
+						booleanQuery.getPreBooleanFilter();
+
+					booleanFilter.add(termsFilter, BooleanClauseOccur.MUST);
+				},
+				filter, Layout.class.getName(), null, pagination,
+				queryConfig -> queryConfig.setSelectedFieldNames(
+					Field.ENTRY_CLASS_PK),
+				searchContext -> {
+					searchContext.setAttribute(Field.TYPE, _TYPES);
+					searchContext.setAttribute(
+						"status", WorkflowConstants.STATUS_ANY);
+					searchContext.setAttribute(
+						"systemLayout", Boolean.FALSE.toString());
+					searchContext.setCompanyId(contextCompany.getCompanyId());
+					searchContext.setGroupIds(new long[] {layout.getGroupId()});
+				},
+				new Sort[] {
+					new Sort(
+						"parentLayoutId_Number_sortable", Sort.LONG_TYPE,
+						false),
+					new Sort(Field.PRIORITY, Sort.LONG_TYPE, false)
+				},
+				document -> _toSitePage(
+					_layoutService.getLayout(
+						GetterUtil.getLong(
+							document.get(Field.ENTRY_CLASS_PK)))));
 		}
 
 		List<Layout> sitePageLayouts = transform(
@@ -511,7 +557,9 @@ public class SitePageResourceImpl
 				layout.getPlid(), layout.getNameMap(),
 				SitePageTypeUtil.toInternalType(sitePage.getType()),
 				layout.getClassNameId(), layout.getClassPK(),
-				layout.getMasterLayoutPageTemplateEntryERC(), serviceContext);
+				layout.getMasterLayoutPageTemplateEntryERC(),
+				layout.getMasterLayoutPageTemplateEntryScopeERC(),
+				serviceContext);
 		}
 		else if ((sitePage.getType() != null) &&
 				 !Objects.equals(
@@ -706,25 +754,34 @@ public class SitePageResourceImpl
 			String sitePageExternalReferenceCode)
 		throws Exception {
 
-		Layout layout = _layoutService.fetchLayoutByExternalReferenceCode(
-			sitePageExternalReferenceCode, groupId);
+		Layout externalReferenceCodeLayout =
+			_layoutService.fetchLayoutByExternalReferenceCode(
+				sitePageExternalReferenceCode, groupId);
 
-		if ((layout != null) || !ExportImportThreadLocal.isImportInProcess() ||
+		if (((externalReferenceCodeLayout != null) &&
+			 ((externalReferenceCodeLayout.getStatus() !=
+				 WorkflowConstants.STATUS_EMPTY) ||
+			  !externalReferenceCodeLayout.isTypeEmpty())) ||
+			!ExportImportThreadLocal.isImportInProcess() ||
 			(sitePage.getUuid() == null)) {
 
-			return layout;
+			return externalReferenceCodeLayout;
 		}
 
-		layout = _layoutLocalService.fetchLayoutByUuidAndGroupId(
+		Layout uuidLayout = _layoutLocalService.fetchLayoutByUuidAndGroupId(
 			sitePage.getUuid(), groupId, privateLayout);
 
-		if (layout == null) {
-			return null;
+		if (uuidLayout == null) {
+			return externalReferenceCodeLayout;
 		}
 
-		layout.setExternalReferenceCode(sitePageExternalReferenceCode);
+		if (externalReferenceCodeLayout != null) {
+			_replaceEmptyLayout(externalReferenceCodeLayout, uuidLayout);
+		}
 
-		return _layoutLocalService.updateLayout(layout);
+		uuidLayout.setExternalReferenceCode(sitePageExternalReferenceCode);
+
+		return _layoutLocalService.updateLayout(uuidLayout);
 	}
 
 	private CustomMetaTag[] _getCustomMetaTags(PageSettings pageSettings) {
@@ -755,6 +812,42 @@ public class SitePageResourceImpl
 		}
 
 		return null;
+	}
+
+	private List<Layout> _getDescendantLayouts(Layout layout) {
+		Map<Long, List<Layout>> childLayoutsMap = new HashMap<>();
+		List<Layout> parentLayouts = Collections.singletonList(layout);
+
+		while (!parentLayouts.isEmpty()) {
+			Map<Long, List<Layout>> layoutChildLayoutsMap =
+				_layoutLocalService.getLayoutChildLayouts(parentLayouts);
+
+			childLayoutsMap.putAll(layoutChildLayoutsMap);
+
+			parentLayouts = new ArrayList<>();
+
+			for (List<Layout> childLayouts : layoutChildLayoutsMap.values()) {
+				parentLayouts.addAll(childLayouts);
+			}
+		}
+
+		return _getDescendantLayouts(childLayoutsMap, layout.getPlid());
+	}
+
+	private List<Layout> _getDescendantLayouts(
+		Map<Long, List<Layout>> childLayoutsMap, long plid) {
+
+		List<Layout> descendantLayouts = new ArrayList<>();
+
+		for (Layout childLayout :
+				childLayoutsMap.getOrDefault(plid, Collections.emptyList())) {
+
+			descendantLayouts.add(childLayout);
+			descendantLayouts.addAll(
+				_getDescendantLayouts(childLayoutsMap, childLayout.getPlid()));
+		}
+
+		return descendantLayouts;
 	}
 
 	private FragmentInstance _getFragmentInstance(
@@ -1159,6 +1252,53 @@ public class SitePageResourceImpl
 		}
 
 		return false;
+	}
+
+	private void _replaceEmptyLayout(Layout emptyLayout, Layout layout)
+		throws Exception {
+
+		for (Layout childLayout :
+				_layoutLocalService.getLayouts(
+					emptyLayout.getGroupId(), emptyLayout.isPrivateLayout(),
+					emptyLayout.getLayoutId())) {
+
+			_layoutService.updateParentLayoutId(
+				childLayout.getPlid(), layout.getPlid());
+		}
+
+		for (Layout linkToPageLayout :
+				_layoutLocalService.getLayouts(
+					emptyLayout.getGroupId(), emptyLayout.isPrivateLayout(),
+					LayoutConstants.TYPE_LINK_TO_LAYOUT)) {
+
+			UnicodeProperties typeSettingsUnicodeProperties =
+				linkToPageLayout.getTypeSettingsProperties();
+
+			if (!Objects.equals(
+					typeSettingsUnicodeProperties.get("linkToLayoutId"),
+					String.valueOf(emptyLayout.getLayoutId()))) {
+
+				continue;
+			}
+
+			typeSettingsUnicodeProperties.put(
+				"linkToLayoutId", String.valueOf(layout.getLayoutId()));
+
+			_layoutService.updateTypeSettings(
+				linkToPageLayout.getGroupId(),
+				linkToPageLayout.isPrivateLayout(),
+				linkToPageLayout.getLayoutId(),
+				typeSettingsUnicodeProperties.toString());
+		}
+
+		EmptyModelManagerUtil.solveEmptyModel(
+			emptyLayout.getExternalReferenceCode(),
+			emptyLayout.getModelClassName(), emptyLayout.getCompanyId(),
+			emptyLayout.getGroupId(), emptyLayout.getStatus(),
+			() -> WorkflowConstants.STATUS_APPROVED);
+
+		_layoutService.deleteLayout(
+			emptyLayout.getExternalReferenceCode(), emptyLayout.getGroupId());
 	}
 
 	private SitePage _toSitePage(Layout layout) throws Exception {

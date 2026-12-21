@@ -91,8 +91,15 @@ public class FragmentEntryLinkServiceImpl
 			String externalReferenceCode, long groupId)
 		throws PortalException {
 
-		return fragmentEntryLinkPersistence.findByERC_G(
-			externalReferenceCode, groupId);
+		FragmentEntryLink fragmentEntryLink =
+			fragmentEntryLinkPersistence.findByERC_G(
+				externalReferenceCode, groupId);
+
+		_layoutPermission.check(
+			getPermissionChecker(), fragmentEntryLink.getPlid(),
+			ActionKeys.VIEW);
+
+		return fragmentEntryLink;
 	}
 
 	@Override
@@ -104,7 +111,7 @@ public class FragmentEntryLinkServiceImpl
 			fragmentEntryLinkPersistence.findByPrimaryKey(fragmentEntryLinkId);
 
 		_checkPermission(
-			fragmentEntryLink.getGroupId(), fragmentEntryLink.getPlid(), true,
+			fragmentEntryLink.getGroupId(), fragmentEntryLink.getPlid(), false,
 			true);
 
 		return fragmentEntryLinkLocalService.updateDeleted(

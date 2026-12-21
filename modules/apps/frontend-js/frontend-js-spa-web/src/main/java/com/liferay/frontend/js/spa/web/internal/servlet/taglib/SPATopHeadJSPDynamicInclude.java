@@ -31,12 +31,12 @@ import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.HtmlUtil;
-import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.PortletKeys;
 import com.liferay.portal.kernel.util.PropsKeys;
 import com.liferay.portal.kernel.util.PropsUtil;
+import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.kernel.util.WebKeys;
 import com.liferay.portal.url.builder.AbsolutePortalURLBuilder;
@@ -323,7 +323,7 @@ public class SPATopHeadJSPDynamicInclude extends BaseDynamicInclude {
 			ParamUtil.getString(httpServletRequest, _redirectParamName));
 	}
 
-	private ServiceTracker<Object, Object>
+	private ServiceTracker<Object, List<String>>
 			_getNavigationExceptionSelectorTracker(BundleContext bundleContext)
 		throws Exception {
 
@@ -336,36 +336,33 @@ public class SPATopHeadJSPDynamicInclude extends BaseDynamicInclude {
 			new ServiceTrackerCustomizer<>() {
 
 				@Override
-				public Object addingService(
+				public List<String> addingService(
 					ServiceReference<Object> serviceReference) {
 
-					_globalNavigationExceptionSelectors.addAll(
+					List<String> navigationExceptionSelectors =
 						StringPlus.asList(
 							serviceReference.getProperty(
-								_SPA_NAVIGATION_EXCEPTION_SELECTOR_KEY)));
+								_SPA_NAVIGATION_EXCEPTION_SELECTOR_KEY));
 
-					return bundleContext.getService(serviceReference);
+					_globalNavigationExceptionSelectors.addAll(
+						navigationExceptionSelectors);
+
+					return navigationExceptionSelectors;
 				}
 
 				@Override
 				public void modifiedService(
-					ServiceReference<Object> serviceReference, Object service) {
-
-					removedService(serviceReference, service);
-
-					addingService(serviceReference);
+					ServiceReference<Object> serviceReference,
+					List<String> navigationExceptionSelectors) {
 				}
 
 				@Override
 				public void removedService(
-					ServiceReference<Object> serviceReference, Object service) {
+					ServiceReference<Object> serviceReference,
+					List<String> navigationExceptionSelectors) {
 
 					_globalNavigationExceptionSelectors.removeAll(
-						StringPlus.asList(
-							serviceReference.getProperty(
-								_SPA_NAVIGATION_EXCEPTION_SELECTOR_KEY)));
-
-					bundleContext.ungetService(serviceReference);
+						navigationExceptionSelectors);
 				}
 
 			});
@@ -383,8 +380,7 @@ public class SPATopHeadJSPDynamicInclude extends BaseDynamicInclude {
 			navigationExceptionSelectors,
 			spaConfiguration.navigationExceptionSelectors());
 
-		return ListUtil.toString(
-			navigationExceptionSelectors, (String)null, StringPool.BLANK);
+		return StringUtil.merge(navigationExceptionSelectors, StringPool.BLANK);
 	}
 
 	private JSONArray _getPortletsBlacklistJSONArray(long companyId) {
@@ -456,7 +452,8 @@ public class SPATopHeadJSPDynamicInclude extends BaseDynamicInclude {
 	@Reference
 	private Language _language;
 
-	private ServiceTracker<Object, Object> _navigationExceptionSelectorTracker;
+	private ServiceTracker<Object, List<String>>
+		_navigationExceptionSelectorTracker;
 
 	@Reference
 	private Portal _portal;

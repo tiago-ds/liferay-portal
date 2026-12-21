@@ -107,23 +107,23 @@ FormInstancePermissionCheckerHelper formInstancePermissionCheckerHelper = ddmFor
 											}
 											else if (!hasValidMappedObject) {
 												if (objectDefinition == null) {
-													errorMessage = "this-form-was-created-using-a-deleted-object-as-storage-type";
+													errorMessage = LanguageUtil.get(request, "this-form-was-created-using-a-deleted-object-as-storage-type");
 												}
 												else {
 													errorMessage = LanguageUtil.format(request, "this-form-was-created-using-an-inactive-object-as-storage-type.-activate-x-object-to-make-it-available-for-editing", ddmFormAdminDisplayContext.getObjectDefinitionLabel(formInstance, locale));
 												}
 											}
 											else if (!hasValidStorageType) {
-												errorMessage = LanguageUtil.format(request, "this-form-was-created-using-a-storage-type-x-that-is-not-available-for-this-liferay-dxp-installation.-install-x-to-make-it-available-for-editing", formInstance.getStorageType());
+												errorMessage = LanguageUtil.format(request, "this-form-was-created-using-a-storage-type-x-that-is-not-available-for-this-liferay-dxp-installation.-install-x-to-make-it-available-for-editing", HtmlUtil.escape(formInstance.getStorageType()));
 											}
 											%>
 
 											<span class="error-icon">
-												<liferay-ui:icon
-													icon="exclamation-full"
-													markupView="lexicon"
-													message="<%= errorMessage %>"
-													toolTip="<%= true %>"
+												<clay:icon
+													aria-label="<%= errorMessage %>"
+													cssClass="lfr-portal-tooltip"
+													symbol="exclamation-full"
+													title="<%= errorMessage %>"
 												/>
 											</span>
 											<span class="invalid-form-instance">

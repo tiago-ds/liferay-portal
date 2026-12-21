@@ -21,6 +21,22 @@
 				"en_US": "Remote Import Process"
 			},
 			"name": "RemoteImportProcess",
+			"objectActions": [
+				{
+					"active": true,
+					"conditionExpression": "status == 3",
+					"externalReferenceCode": "L_DELETE_EXPIRED_REMOTE_IMPORT_PROCESS",
+					"label": {
+						"en_US": "Delete Expired Remote Import Process"
+					},
+					"name": "deleteExpiredRemoteImportProcess",
+					"objectActionExecutorKey": "delete-remote-import-process",
+					"objectActionTriggerKey": "onAfterUpdate",
+					"parameters": {
+					},
+					"system": true
+				}
+			],
 			"objectDefinitionSettings": [
 				{
 					"name": "visible",
@@ -56,7 +72,7 @@
 						"en_US": "Export Process ID"
 					},
 					"name": "exportProcessId",
-					"readOnly": "false",
+					"readOnly": "true",
 					"readOnlyConditionExpression": "",
 					"required": true,
 					"state": false,
@@ -205,7 +221,7 @@
 					"DBType": "String",
 					"businessType": "Text",
 					"externalReferenceCode": "NAME",
-					"indexed": false,
+					"indexed": true,
 					"indexedAsKeyword": false,
 					"label": {
 						"en_US": "Name"
@@ -306,7 +322,7 @@
 								"value": "r_remoteInstanceToRemoteImportProcesses_c_remoteInstanceERC"
 							}
 						],
-						"readOnly": "false",
+						"readOnly": "true",
 						"readOnlyConditionExpression": "",
 						"relationshipType": "oneToMany",
 						"required": true,

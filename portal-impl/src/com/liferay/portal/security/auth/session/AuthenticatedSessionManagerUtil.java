@@ -276,11 +276,16 @@ public class AuthenticatedSessionManagerUtil {
 
 		String rememberMeTokenId = CookiesManagerUtil.getCookieValue(
 			CookiesConstants.NAME_REMEMBER_ME_TOKEN_ID, httpServletRequest);
+		String rememberMeTokenValue = CookiesManagerUtil.getCookieValue(
+			CookiesConstants.NAME_REMEMBER_ME_TOKEN_VALUE, httpServletRequest);
 
-		if (Validator.isNotNull(rememberMeTokenId)) {
+		if (Validator.isNotNull(rememberMeTokenId) &&
+			Validator.isNotNull(rememberMeTokenValue)) {
+
 			RememberMeToken rememberMeToken =
 				RememberMeTokenLocalServiceUtil.fetchRememberMeToken(
-					GetterUtil.getLong(rememberMeTokenId));
+					GetterUtil.getLong(rememberMeTokenId),
+					rememberMeTokenValue);
 
 			if (rememberMeToken != null) {
 				RememberMeTokenLocalServiceUtil.deleteRememberMeToken(
@@ -419,7 +424,13 @@ public class AuthenticatedSessionManagerUtil {
 			throw new AuthException();
 		}
 
+		int authResult = Authenticator.FAILURE;
+
 		Company company = PortalUtil.getCompany(httpServletRequest);
+
+		if (Validator.isNull(authType)) {
+			authType = company.getAuthType();
+		}
 
 		Map<String, String[]> headerMap = new HashMap<>();
 
@@ -445,12 +456,6 @@ public class AuthenticatedSessionManagerUtil {
 		Map<String, String[]> parameterMap =
 			httpServletRequest.getParameterMap();
 		Map<String, Object> resultsMap = new HashMap<>();
-
-		if (Validator.isNull(authType)) {
-			authType = company.getAuthType();
-		}
-
-		int authResult = Authenticator.FAILURE;
 
 		if (authType.equals(CompanyConstants.AUTH_TYPE_EA)) {
 			authResult = UserLocalServiceUtil.authenticateByEmailAddress(

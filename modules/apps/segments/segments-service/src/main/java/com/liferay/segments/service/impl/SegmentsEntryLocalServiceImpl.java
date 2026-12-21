@@ -383,20 +383,6 @@ public class SegmentsEntryLocalServiceImpl
 	}
 
 	@Override
-	public int getSegmentsEntriesCount(long groupId) {
-		return segmentsEntryPersistence.countByGroupId(
-			_portal.getCurrentAndAncestorSiteGroupIds(groupId));
-	}
-
-	@Override
-	public int getSegmentsEntriesCount(
-		long groupId, String[] sources, int[] types) {
-
-		return segmentsEntryPersistence.countByG_SRC_T(
-			_portal.getCurrentAndAncestorSiteGroupIds(groupId), sources, types);
-	}
-
-	@Override
 	public BaseModelSearchResult<SegmentsEntry> searchSegmentsEntries(
 			long companyId, long groupId, String keywords,
 			LinkedHashMap<String, Object> params, int start, int end, Sort sort)
@@ -525,7 +511,8 @@ public class SegmentsEntryLocalServiceImpl
 
 			booleanQuery.addTerm(
 				"source",
-				StringUtil.toLowerCase(SegmentsEntryConstants.SOURCE_AUDIENCE));
+				StringUtil.toLowerCase(
+					SegmentsEntryConstants.SOURCE_AUDIENCES_ENTRY));
 
 			searchContext.setBooleanClauses(
 				new BooleanClause[] {
@@ -637,7 +624,7 @@ public class SegmentsEntryLocalServiceImpl
 	private boolean _isActive(boolean active, String source) {
 		if (!active ||
 			SegmentsEntryConstants.SOURCE_ASAH_FARO_BACKEND.equals(source) ||
-			SegmentsEntryConstants.SOURCE_AUDIENCE.equals(source) ||
+			SegmentsEntryConstants.SOURCE_AUDIENCES_ENTRY.equals(source) ||
 			ExportImportThreadLocal.isImportInProcess() ||
 			FeatureFlagManagerUtil.isEnabled(
 				CompanyConstants.SYSTEM, "LPD-78863")) {

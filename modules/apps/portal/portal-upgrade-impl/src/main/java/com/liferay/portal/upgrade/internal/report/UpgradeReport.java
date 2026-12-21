@@ -1050,10 +1050,10 @@ public class UpgradeReport {
 				else {
 					sb.append(StringPool.NEW_LINE);
 					sb.append(
-						ListUtil.toString(
+						StringUtil.merge(
 							Collections.nCopies(
 								reportHeader.length(), StringPool.MINUS),
-							StringPool.NULL, StringPool.BLANK));
+							StringPool.BLANK));
 					sb.append(StringPool.NEW_LINE);
 
 					for (Object object : (Collection<Object>)value) {
@@ -1209,7 +1209,9 @@ public class UpgradeReport {
 			_key = key;
 
 			if (ArrayUtil.contains(
-					PropsValues.ADMIN_OBFUSCATED_PROPERTIES, key)) {
+					PropsValues.ADMIN_OBFUSCATED_PROPERTIES, key) ||
+				ArrayUtil.contains(
+					PropsValues.UPGRADE_REPORT_OBFUSCATED_PROPERTIES, key)) {
 
 				_value = StringPool.EIGHT_STARS;
 			}

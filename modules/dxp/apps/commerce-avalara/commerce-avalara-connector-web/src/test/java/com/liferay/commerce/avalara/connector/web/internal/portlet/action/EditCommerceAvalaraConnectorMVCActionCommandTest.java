@@ -8,6 +8,7 @@ package com.liferay.commerce.avalara.connector.web.internal.portlet.action;
 import com.liferay.commerce.avalara.connector.configuration.CommerceAvalaraConnectorConfiguration;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
+import com.liferay.portal.kernel.service.permission.PortletPermissionUtil;
 import com.liferay.portal.kernel.settings.FallbackKeysSettingsUtil;
 import com.liferay.portal.kernel.settings.ModifiableSettings;
 import com.liferay.portal.kernel.settings.Settings;
@@ -108,7 +109,10 @@ public class EditCommerceAvalaraConnectorMVCActionCommandTest {
 
 		try (MockedStatic<FallbackKeysSettingsUtil>
 				fallbackKeysSettingsUtilMockedStatic = Mockito.mockStatic(
-					FallbackKeysSettingsUtil.class)) {
+					FallbackKeysSettingsUtil.class);
+			MockedStatic<PortletPermissionUtil>
+				portletPermissionUtilMockedStatic = Mockito.mockStatic(
+					PortletPermissionUtil.class)) {
 
 			fallbackKeysSettingsUtilMockedStatic.when(
 				() -> FallbackKeysSettingsUtil.getSettings(

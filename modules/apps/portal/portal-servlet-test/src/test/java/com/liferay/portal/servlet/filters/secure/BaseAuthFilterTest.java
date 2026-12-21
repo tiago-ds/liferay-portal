@@ -11,6 +11,7 @@ import com.liferay.portal.kernel.module.util.SystemBundleUtil;
 import com.liferay.portal.kernel.security.access.control.AccessControl;
 import com.liferay.portal.kernel.security.access.control.AccessControlUtil;
 import com.liferay.portal.kernel.security.auth.AccessControlContext;
+import com.liferay.portal.kernel.security.auth.CompanyThreadLocal;
 import com.liferay.portal.kernel.security.auth.http.HttpAuthorizationHeader;
 import com.liferay.portal.kernel.security.auth.verifier.AuthVerifierResult;
 import com.liferay.portal.kernel.service.UserLocalServiceUtil;
@@ -125,6 +126,18 @@ public class BaseAuthFilterTest {
 
 		setUp();
 
+		_mockFilterConfig.addInitParameter("basic_auth", "true");
+
+		User user = _setUpUser(WorkflowConstants.STATUS_APPROVED);
+
+		user.setCompanyId(RandomTestUtil.randomLong());
+
+		Assert.assertTrue(
+			_testHttpSessionIsInvalid(
+				HttpAuthorizationHeader.SCHEME_BASIC, user));
+
+		setUp();
+
 		_mockFilterConfig.addInitParameter("digest_auth", "true");
 
 		Assert.assertFalse(
@@ -135,6 +148,18 @@ public class BaseAuthFilterTest {
 			_testHttpSessionIsInvalid(
 				HttpAuthorizationHeader.SCHEME_DIGEST,
 				_setUpUser(WorkflowConstants.STATUS_INACTIVE)));
+
+		setUp();
+
+		_mockFilterConfig.addInitParameter("digest_auth", "true");
+
+		user = _setUpUser(WorkflowConstants.STATUS_APPROVED);
+
+		user.setCompanyId(RandomTestUtil.randomLong());
+
+		Assert.assertTrue(
+			_testHttpSessionIsInvalid(
+				HttpAuthorizationHeader.SCHEME_DIGEST, user));
 	}
 
 	@Test
@@ -218,12 +243,15 @@ public class BaseAuthFilterTest {
 
 	@Test
 	public void testHttpsRequiredWithHttpRequestAndXForwardedHostAndXForwardedPort() {
+		String[] virtualHostsValidHosts = PropsValues.VIRTUAL_HOSTS_VALID_HOSTS;
 		boolean webServerForwardedHostEnabled =
 			PropsValues.WEB_SERVER_FORWARDED_HOST_ENABLED;
 		boolean webServerForwardedPortEnabled =
 			PropsValues.WEB_SERVER_FORWARDED_PORT_ENABLED;
 
 		try {
+			_setPortalProperty(
+				"VIRTUAL_HOSTS_VALID_HOSTS", new String[] {"test.liferay.com"});
 			_setPortalProperty(
 				"WEB_SERVER_FORWARDED_HOST_ENABLED", Boolean.TRUE);
 			_setPortalProperty(
@@ -238,6 +266,8 @@ public class BaseAuthFilterTest {
 			_processFilter();
 		}
 		finally {
+			_setPortalProperty(
+				"VIRTUAL_HOSTS_VALID_HOSTS", virtualHostsValidHosts);
 			_setPortalProperty(
 				"WEB_SERVER_FORWARDED_HOST_ENABLED",
 				webServerForwardedHostEnabled);
@@ -344,6 +374,8 @@ public class BaseAuthFilterTest {
 
 	private User _setUpUser(int status) {
 		User user = new UserImpl();
+
+		user.setCompanyId(CompanyThreadLocal.getCompanyId());
 
 		String digest = RandomTestUtil.randomString();
 

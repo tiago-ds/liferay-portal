@@ -711,7 +711,15 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 		String googleMapsAPIKey = companyPortletPreferences.getValue(
 			"googleMapsAPIKey", null);
 
+		long mapsGroupId = groupId;
+
 		Group group = _groupLocalService.fetchGroup(groupId);
+
+		if ((group != null) && group.isDepot()) {
+			mapsGroupId = themeDisplay.getScopeGroupId();
+
+			group = _groupLocalService.fetchGroup(mapsGroupId);
+		}
 
 		if ((group != null) && !group.isControlPanel()) {
 			googleMapsAPIKey = GetterUtil.getString(
@@ -727,7 +735,8 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 			"mapProviderKey",
 			GetterUtil.getString(
 				MapProviderHelperUtil.getMapProviderKey(
-					_groupLocalService, themeDisplay.getCompanyId(), groupId),
+					_groupLocalService, themeDisplay.getCompanyId(),
+					mapsGroupId),
 				"OpenStreetMap"));
 	}
 
@@ -1446,10 +1455,9 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 				(List<OptionInfoFieldType>)infoField.getAttribute(
 					MultiselectInfoFieldType.OPTIONS);
 
-			return ListUtil.toString(
+			return StringUtil.merge(
 				_getSelectedOptions(
-					optionInfoFieldTypes, keyLocalizedLabelPairs),
-				StringPool.BLANK);
+					optionInfoFieldTypes, keyLocalizedLabelPairs));
 		}
 
 		if ((infoField.getInfoFieldType() == NumberInfoFieldType.INSTANCE) &&
@@ -1486,10 +1494,9 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 				(List<OptionInfoFieldType>)infoField.getAttribute(
 					PicklistMultiselectInfoFieldType.OPTIONS);
 
-			return ListUtil.toString(
+			return StringUtil.merge(
 				_getSelectedOptions(
-					optionInfoFieldTypes, keyLocalizedLabelPairs),
-				StringPool.BLANK);
+					optionInfoFieldTypes, keyLocalizedLabelPairs));
 		}
 
 		if (infoField.getInfoFieldType() ==
@@ -1510,10 +1517,9 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 				(List<OptionInfoFieldType>)infoField.getAttribute(
 					PicklistSelectInfoFieldType.OPTIONS);
 
-			return ListUtil.toString(
+			return StringUtil.merge(
 				_getSelectedOptions(
-					optionInfoFieldTypes, keyLocalizedLabelPairs),
-				StringPool.BLANK);
+					optionInfoFieldTypes, keyLocalizedLabelPairs));
 		}
 
 		if (infoField.getInfoFieldType() == SelectInfoFieldType.INSTANCE) {
@@ -1532,10 +1538,9 @@ public class FragmentEntryInputTemplateNodeContextHelperImpl
 				(List<OptionInfoFieldType>)infoField.getAttribute(
 					SelectInfoFieldType.OPTIONS);
 
-			return ListUtil.toString(
+			return StringUtil.merge(
 				_getSelectedOptions(
-					optionInfoFieldTypes, keyLocalizedLabelPairs),
-				StringPool.BLANK);
+					optionInfoFieldTypes, keyLocalizedLabelPairs));
 		}
 
 		if (Validator.isNull(value)) {

@@ -51,6 +51,16 @@ export function retrieveAccountRoles(accountId: number) {
 	});
 }
 
+export function retrieveDefaultModelProvider() {
+	return fetch(
+		`${window.location.origin}${contextUrl}${aiHubBaseURL}/v1.0/model-providers?fields=defaultChatModelName,externalReferenceCode,markedAsDefault&pageSize=-1`,
+		{
+			headers: HEADERS,
+			method: 'GET',
+		}
+	);
+}
+
 export function retrieveDefinitionRequest(
 	definitionName: string,
 	versionNumber: number
@@ -91,6 +101,18 @@ export function retrieveMCPServers(
 
 	return fetch(
 		`${window.location.origin}${contextUrl}${aiHubBaseURL}/mcp-servers?${searchParams.toString()}`,
+		{
+			headers: HEADERS,
+			method: 'GET',
+		}
+	);
+}
+
+export function retrieveModelProviderModelParameters(
+	modelProviderExternalReferenceCode: string
+) {
+	return fetch(
+		`${window.location.origin}${contextUrl}${aiHubBaseURL}/v1.0/model-providers/by-external-reference-code/${encodeURIComponent(modelProviderExternalReferenceCode)}/model-parameters`,
 		{
 			headers: HEADERS,
 			method: 'GET',

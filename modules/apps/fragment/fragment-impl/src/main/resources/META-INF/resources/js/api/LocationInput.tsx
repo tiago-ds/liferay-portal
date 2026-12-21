@@ -5,6 +5,8 @@
 
 import {
 	LocationInput as ObjectLocationInput,
+	MAP_PROVIDER,
+	parseLocationValue,
 	stringifyLocationValue,
 } from '@liferay/object-js-components-web';
 import classNames from 'classnames';
@@ -12,6 +14,7 @@ import {unescapeHTML} from 'frontend-js-web';
 import React, {useEffect, useRef, useState} from 'react';
 
 import {focusInput} from './focusInput';
+import {getCurrentLanguageId} from './getCurrentLanguageId';
 import {getTranslationInput} from './getTranslationInput';
 import {registerLocalizedInput} from './registerLocalizedInput';
 import {registerUnlocalizedInput} from './registerUnlocalizedInput';
@@ -27,6 +30,7 @@ type Props = {
 	availableLanguageIds?: string[];
 	defaultLanguageId: Liferay.Language.Locale;
 	disabled?: boolean;
+	displayAddress?: boolean;
 	editMode?: boolean;
 	focus?: boolean;
 	googleMapsAPIKey?: string;
@@ -56,6 +60,7 @@ export function LocationInput({
 	availableLanguageIds,
 	defaultLanguageId,
 	disabled,
+	displayAddress = false,
 	editMode,
 	focus = false,
 	googleMapsAPIKey,
@@ -102,6 +107,7 @@ export function LocationInput({
 
 		if (!localizable) {
 			registerUnlocalizedInput({
+				availableLanguageIds,
 				changeTextDirection: false,
 				customLocaleChangeHandler: true,
 				defaultLanguageId,
@@ -124,7 +130,11 @@ export function LocationInput({
 			`${id}-translations`
 		)!;
 
-		let currentLanguageId: string = defaultLanguageId;
+		let currentLanguageId: string = getCurrentLanguageId({
+			availableLanguageIds,
+			defaultLanguageId,
+			inputElement: valueInput,
+		});
 
 		const translationInput = (languageId: string) =>
 			getTranslationInput({
@@ -251,33 +261,52 @@ export function LocationInput({
 
 	const locked = faded || editMode || readOnly || unlocalized;
 
+	const address = parseLocationValue(serializedValue)?.address;
+
 	return (
-		<div
-			className={classNames(
-				'd-flex flex-column flex-grow-1 location-input-content',
-				{
-					'location-input--disabled': faded,
-					'location-input--inert': faded || editMode,
-					'location-input--locked': locked,
-				}
-			)}
-		>
-			<ObjectLocationInput
-				disabled={locked}
-				googleMapsAPIKey={googleMapsAPIKey}
-				id={id}
-				mapProviderKey={mapProviderKey}
-				onLocationChange={handleLocationChange}
-				placeholder={placeholder}
-				serializedValue={serializedValue}
-			>
-				{tooltip && (
-					<div
-						className="input-group-item input-group-item-shrink pr-3"
-						ref={tooltipSlotRef}
-					/>
+		<>
+			<div
+				className={classNames(
+					'd-flex flex-column flex-grow-1 location-input-content',
+					{
+						'location-input--disabled': faded,
+						'location-input--inert': faded || editMode,
+						'location-input--locked': locked,
+					}
 				)}
-			</ObjectLocationInput>
-		</div>
+			>
+				<ObjectLocationInput
+					disabled={locked}
+					googleMapsAPIKey={googleMapsAPIKey}
+					id={id}
+					mapProviderKey={mapProviderKey}
+					onLocationChange={handleLocationChange}
+					placeholder={placeholder}
+					serializedValue={serializedValue}
+				>
+					{tooltip && (
+						<div
+							className={classNames(
+								'input-group-item input-group-item-shrink pr-3',
+								{
+									'align-self-center':
+										mapProviderKey ===
+										MAP_PROVIDER.googleMaps,
+									'd-none': !unlocalized,
+									'mt-1':
+										mapProviderKey !==
+										MAP_PROVIDER.googleMaps,
+								}
+							)}
+							ref={tooltipSlotRef}
+						/>
+					)}
+				</ObjectLocationInput>
+			</div>
+
+			{displayAddress && address && (
+				<p className="mb-0 mt-2 text-secondary">{address}</p>
+			)}
+		</>
 	);
 }

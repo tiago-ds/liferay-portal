@@ -9,7 +9,6 @@ import com.liferay.commerce.configuration.CommerceOrderImporterTypeConfiguration
 import com.liferay.commerce.constants.CommercePortletKeys;
 import com.liferay.commerce.exception.CommerceOrderImporterTypeException;
 import com.liferay.commerce.order.content.web.internal.importer.type.util.CommerceOrderImporterTypeUtil;
-import com.liferay.document.library.kernel.service.DLAppLocalService;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.configuration.metatype.bnd.util.ConfigurableUtil;
 import com.liferay.portal.kernel.exception.PortalException;
@@ -25,7 +24,6 @@ import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.servlet.SessionErrors;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
 import com.liferay.portal.kernel.upload.UploadPortletRequest;
-import com.liferay.portal.kernel.util.File;
 import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.Portal;
@@ -37,15 +35,11 @@ import jakarta.portlet.ActionRequest;
 import jakarta.portlet.ActionResponse;
 import jakarta.portlet.PortletRequest;
 
-import java.io.IOException;
 import java.io.InputStream;
-
-import java.nio.charset.Charset;
 
 import java.util.List;
 import java.util.Map;
 
-import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 
@@ -87,17 +81,22 @@ public class ImportCSVMVCActionCommand extends BaseMVCActionCommand {
 		try {
 			FileEntry fileEntry = _addFileEntry(actionRequest);
 
-			CSVParser csvParser = _getCSVParser(fileEntry.getFileEntryId());
+			try (CSVParser csvParser =
+					CommerceOrderImporterTypeUtil.getCSVParser(
+						_commerceOrderImporterTypeConfiguration, fileEntry)) {
 
-			List<String> headerNames = csvParser.getHeaderNames();
+				List<String> headerNames = csvParser.getHeaderNames();
 
-			if (!headerNames.containsAll(ListUtil.fromArray(_HEADER_NAMES))) {
-				throw new CommerceOrderImporterTypeException();
-			}
+				if (!headerNames.containsAll(
+						ListUtil.fromArray(_HEADER_NAMES))) {
 
-			for (CSVRecord csvRecord : csvParser.getRecords()) {
-				if (csvRecord.size() < 2) {
 					throw new CommerceOrderImporterTypeException();
+				}
+
+				for (CSVRecord csvRecord : csvParser.getRecords()) {
+					if (csvRecord.size() < 2) {
+						throw new CommerceOrderImporterTypeException();
+					}
 				}
 			}
 
@@ -189,26 +188,6 @@ public class ImportCSVMVCActionCommand extends BaseMVCActionCommand {
 		}
 	}
 
-	private CSVParser _getCSVParser(long fileEntryId) throws Exception {
-		CSVFormat csvFormat = CommerceOrderImporterTypeUtil.getCSVFormat(
-			_commerceOrderImporterTypeConfiguration);
-
-		try {
-			FileEntry fileEntry = _dlAppLocalService.getFileEntry(fileEntryId);
-
-			return CSVParser.parse(
-				_file.createTempFile(fileEntry.getContentStream()),
-				Charset.defaultCharset(), csvFormat);
-		}
-		catch (IOException ioException) {
-			if (_log.isDebugEnabled()) {
-				_log.debug(ioException);
-			}
-
-			throw new CommerceOrderImporterTypeException();
-		}
-	}
-
 	private String _getPreviewCommerceOrderRedirect(
 			ActionRequest actionRequest, long fileEntryId)
 		throws Exception {
@@ -246,12 +225,6 @@ public class ImportCSVMVCActionCommand extends BaseMVCActionCommand {
 
 	private volatile CommerceOrderImporterTypeConfiguration
 		_commerceOrderImporterTypeConfiguration;
-
-	@Reference
-	private DLAppLocalService _dlAppLocalService;
-
-	@Reference
-	private File _file;
 
 	@Reference
 	private Portal _portal;

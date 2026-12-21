@@ -8,10 +8,16 @@ package com.liferay.osb.faro.engine.client.internal;
 import com.fasterxml.jackson.core.type.TypeReference;
 
 import com.liferay.osb.faro.engine.client.constants.FieldMappingConstants;
+import com.liferay.osb.faro.engine.client.model.AccountLifecycle;
+import com.liferay.osb.faro.engine.client.model.AccountLifecycleMetricDefinition;
+import com.liferay.osb.faro.engine.client.model.Author;
 import com.liferay.osb.faro.engine.client.model.EntityModelPagedModel;
+import com.liferay.osb.faro.engine.client.model.Rels;
 import com.liferay.osb.faro.model.FaroProject;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.util.GetterUtil;
+import com.liferay.portal.kernel.util.HashMapBuilder;
+import com.liferay.portal.kernel.util.StringUtil;
 
 import java.lang.reflect.Type;
 
@@ -33,6 +39,63 @@ import org.springframework.http.HttpMethod;
  * @author Eudaldo Alonso
  */
 public class ContactsEngineClientImplTest {
+
+	@Test
+	public void testAddAccountLifecycleMetricDefinition() {
+		AccountLifecycleMetricDefinition accountLifecycleMetricDefinition =
+			new AccountLifecycleMetricDefinition();
+		String channelId = RandomTestUtil.randomString();
+		long userId = RandomTestUtil.randomLong();
+
+		Assert.assertSame(
+			accountLifecycleMetricDefinition,
+			_contactsEngineClientImpl.addAccountLifecycleMetricDefinition(
+				_faroProject, accountLifecycleMetricDefinition, channelId,
+				userId));
+
+		Assert.assertEquals(
+			String.valueOf(userId),
+			accountLifecycleMetricDefinition.getAuthorId());
+
+		Assert.assertEquals(
+			_AUTHOR_NAME, accountLifecycleMetricDefinition.getAuthorName());
+		Assert.assertEquals(Rels.ACCOUNT_LIFECYCLE_METRICS, _type);
+		Assert.assertEquals(channelId, _uriVariables.get("channelId"));
+	}
+
+	@Test
+	public void testDeleteAccountLifecycleMetricDefinition() throws Exception {
+		String id = RandomTestUtil.randomString();
+		String replacementAccountLifecycleMetricId =
+			RandomTestUtil.randomString();
+
+		_contactsEngineClientImpl.deleteAccountLifecycleMetricDefinition(
+			_faroProject, id, replacementAccountLifecycleMetricId);
+
+		Assert.assertEquals(Rels.ACCOUNT_LIFECYCLE_METRIC, _type);
+		Assert.assertEquals(id, _uriVariables.get("id"));
+		Assert.assertEquals(
+			replacementAccountLifecycleMetricId,
+			_uriVariables.get("replacementAccountLifecycleMetricId"));
+	}
+
+	@Test
+	public void testGetAccountLifecycleMetricDefinitions() throws Exception {
+		long channelId = RandomTestUtil.randomLong();
+		String source = RandomTestUtil.randomString();
+
+		_contactsEngineClientImpl.getAccountLifecycleMetricDefinitions(
+			_faroProject, channelId, source);
+
+		Assert.assertEquals(channelId, _uriVariables.get("channelId"));
+		Assert.assertEquals(
+			StringUtil.toUpperCase(source), _uriVariables.get("source"));
+
+		_contactsEngineClientImpl.getAccountLifecycleMetricDefinitions(
+			_faroProject, channelId, null);
+
+		Assert.assertFalse(_uriVariables.containsKey("source"));
+	}
 
 	@Test
 	public void testGetAccountMetrics() {
@@ -145,6 +208,25 @@ public class ContactsEngineClientImplTest {
 	}
 
 	@Test
+	public void testGetG2Products() {
+		String apiToken = RandomTestUtil.randomString();
+		String dataSourceId = RandomTestUtil.randomString();
+
+		_contactsEngineClientImpl.getG2Products(
+			_faroProject, apiToken, dataSourceId);
+
+		Assert.assertEquals(
+			HashMapBuilder.<String, Object>put(
+				"apiToken", apiToken
+			).put(
+				"dataSourceId", dataSourceId
+			).build(),
+			_object);
+
+		Assert.assertEquals(Rels.G2_PRODUCTS, _type);
+	}
+
+	@Test
 	public void testGetIndividualIndividualSegmentsWithChannelId() {
 		long channelId = RandomTestUtil.randomLong();
 
@@ -198,6 +280,63 @@ public class ContactsEngineClientImplTest {
 		Assert.assertFalse(_uriVariables.containsKey("campaignId"));
 	}
 
+	@Test
+	public void testPatchAccountLifecycle() {
+		List<AccountLifecycleMetricDefinition>
+			accountLifecycleMetricDefinitions = Collections.singletonList(
+				new AccountLifecycleMetricDefinition());
+		Boolean defaultAccountLifecycle = RandomTestUtil.randomBoolean();
+		String id = RandomTestUtil.randomString();
+		long userId = RandomTestUtil.randomLong();
+
+		_contactsEngineClientImpl.patchAccountLifecycle(
+			_faroProject, id, accountLifecycleMetricDefinitions,
+			defaultAccountLifecycle, userId);
+
+		AccountLifecycle accountLifecycle = (AccountLifecycle)_object;
+
+		Assert.assertSame(
+			accountLifecycleMetricDefinitions,
+			accountLifecycle.getAccountLifecycleMetricDefinitions());
+		Assert.assertEquals(
+			String.valueOf(userId), accountLifecycle.getAuthorId());
+		Assert.assertEquals(_AUTHOR_NAME, accountLifecycle.getAuthorName());
+		Assert.assertEquals(
+			defaultAccountLifecycle,
+			accountLifecycle.isDefaultAccountLifecycle());
+
+		Assert.assertEquals(Rels.ACCOUNT_LIFECYCLE, _type);
+		Assert.assertEquals(id, _uriVariables.get("id"));
+	}
+
+	@Test
+	public void testUpdateAccountLifecycleMetricDefinition() {
+		AccountLifecycleMetricDefinition accountLifecycleMetricDefinition =
+			new AccountLifecycleMetricDefinition();
+
+		String id = RandomTestUtil.randomString();
+
+		accountLifecycleMetricDefinition.setId(id);
+
+		long userId = RandomTestUtil.randomLong();
+
+		Assert.assertSame(
+			accountLifecycleMetricDefinition,
+			_contactsEngineClientImpl.updateAccountLifecycleMetricDefinition(
+				_faroProject, accountLifecycleMetricDefinition, userId));
+
+		Assert.assertEquals(
+			String.valueOf(userId),
+			accountLifecycleMetricDefinition.getAuthorId());
+
+		Assert.assertEquals(
+			_AUTHOR_NAME, accountLifecycleMetricDefinition.getAuthorName());
+		Assert.assertEquals(Rels.ACCOUNT_LIFECYCLE_METRIC, _type);
+		Assert.assertEquals(id, _uriVariables.get("id"));
+	}
+
+	private static final String _AUTHOR_NAME = RandomTestUtil.randomString();
+
 	private final ContactsEngineClientImpl _contactsEngineClientImpl =
 		new ContactsEngineClientImpl() {
 
@@ -208,6 +347,15 @@ public class ContactsEngineClientImplTest {
 				List<Map<String, Object>> uriVariablesList) {
 
 				return (List<T>)_fieldNamesList;
+			}
+
+			@Override
+			protected void delete(
+				FaroProject faroProject, String type,
+				Map<String, Object> uriVariables) {
+
+				_type = type;
+				_uriVariables = uriVariables;
 			}
 
 			@Override
@@ -229,10 +377,71 @@ public class ContactsEngineClientImplTest {
 				return null;
 			}
 
+			@Override
+			protected Author getAuthor(long userId) {
+				Author author = new Author();
+
+				author.setId(String.valueOf(userId));
+				author.setName(_AUTHOR_NAME);
+
+				return author;
+			}
+
+			@Override
+			protected <T> T patch(
+				FaroProject faroProject, String type, String id, Object object,
+				Class<T> responseType) {
+
+				_object = object;
+				_type = type;
+				_uriVariables = getUriVariables(faroProject, id);
+
+				return null;
+			}
+
+			@Override
+			protected <T> T post(
+				FaroProject faroProject, String type, Object object,
+				Class<T> responseType, Map<String, Object> uriVariables) {
+
+				_object = object;
+				_type = type;
+				_uriVariables = uriVariables;
+
+				return (T)object;
+			}
+
+			@Override
+			protected <T> T post(
+				FaroProject faroProject, String type, Object object,
+				ParameterizedTypeReference<T> parameterizedTypeReference,
+				Map<String, Object> uriVariables) {
+
+				_object = object;
+				_type = type;
+				_uriVariables = uriVariables;
+
+				return null;
+			}
+
+			@Override
+			protected <T> T put(
+				FaroProject faroProject, String type, Object object,
+				Class<T> responseType, Map<String, Object> uriVariables) {
+
+				_object = object;
+				_type = type;
+				_uriVariables = uriVariables;
+
+				return (T)object;
+			}
+
 		};
 
 	private final FaroProject _faroProject = Mockito.mock(FaroProject.class);
 	private List<List<String>> _fieldNamesList;
+	private Object _object;
+	private String _type;
 	private Map<String, Object> _uriVariables;
 
 }

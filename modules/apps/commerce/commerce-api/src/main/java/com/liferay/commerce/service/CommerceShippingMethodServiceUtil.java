@@ -56,15 +56,16 @@ public class CommerceShippingMethodServiceUtil {
 	}
 
 	public static CommerceShippingMethod addCommerceShippingMethod(
-			long groupId, Map<java.util.Locale, String> nameMap,
+			String externalReferenceCode, long groupId,
+			Map<java.util.Locale, String> nameMap,
 			Map<java.util.Locale, String> descriptionMap, boolean active,
 			String engineKey, java.io.File imageFile, double priority,
 			String trackingURL)
 		throws PortalException {
 
 		return getService().addCommerceShippingMethod(
-			groupId, nameMap, descriptionMap, active, engineKey, imageFile,
-			priority, trackingURL);
+			externalReferenceCode, groupId, nameMap, descriptionMap, active,
+			engineKey, imageFile, priority, trackingURL);
 	}
 
 	public static CommerceShippingMethod createCommerceShippingMethod(
@@ -103,6 +104,15 @@ public class CommerceShippingMethodServiceUtil {
 		throws PortalException {
 
 		return getService().fetchCommerceShippingMethod(groupId, engineKey);
+	}
+
+	public static CommerceShippingMethod
+			fetchCommerceShippingMethodByExternalReferenceCode(
+				String externalReferenceCode, long companyId)
+		throws PortalException {
+
+		return getService().fetchCommerceShippingMethodByExternalReferenceCode(
+			externalReferenceCode, companyId);
 	}
 
 	public static List<com.liferay.commerce.model.CommerceAddressRestriction>
@@ -210,4 +220,4 @@ public class CommerceShippingMethodServiceUtil {
 			CommerceShippingMethodService.class);
 
 }
-// LIFERAY-SERVICE-BUILDER-HASH:667618440
+// LIFERAY-SERVICE-BUILDER-HASH:-2094752223

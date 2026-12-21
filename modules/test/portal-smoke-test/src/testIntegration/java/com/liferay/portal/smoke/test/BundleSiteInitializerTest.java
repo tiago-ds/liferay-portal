@@ -91,7 +91,6 @@ import com.liferay.headless.admin.workflow.dto.v1_0.WorkflowDefinition;
 import com.liferay.headless.admin.workflow.resource.v1_0.WorkflowDefinitionResource;
 import com.liferay.headless.commerce.admin.account.dto.v1_0.AdminAccountGroup;
 import com.liferay.headless.commerce.admin.account.resource.v1_0.AdminAccountGroupResource;
-import com.liferay.headless.commerce.admin.catalog.resource.v1_0.ProductSpecificationResource;
 import com.liferay.headless.commerce.admin.order.dto.v1_0.OrderType;
 import com.liferay.headless.commerce.admin.order.resource.v1_0.OrderTypeResource;
 import com.liferay.headless.delivery.dto.v1_0.BlogPosting;
@@ -136,6 +135,7 @@ import com.liferay.object.service.ObjectEntryLocalService;
 import com.liferay.object.service.ObjectFieldLocalService;
 import com.liferay.object.service.ObjectFolderLocalService;
 import com.liferay.petra.io.StreamUtil;
+import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.dao.orm.QueryUtil;
@@ -194,6 +194,7 @@ import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.FileUtil;
 import com.liferay.portal.kernel.util.GetterUtil;
+import com.liferay.portal.kernel.util.LocaleThreadLocal;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.PropsUtil;
@@ -221,6 +222,7 @@ import com.liferay.segments.model.SegmentsEntry;
 import com.liferay.segments.model.SegmentsExperience;
 import com.liferay.segments.service.SegmentsEntryLocalService;
 import com.liferay.segments.service.SegmentsExperienceLocalService;
+import com.liferay.segments.test.util.SegmentsEntryTestUtil;
 import com.liferay.site.configuration.manager.MenuAccessConfigurationManager;
 import com.liferay.site.exception.InitializationException;
 import com.liferay.site.initializer.SiteInitializer;
@@ -236,8 +238,6 @@ import com.liferay.style.book.model.StyleBookEntry;
 import com.liferay.style.book.service.StyleBookEntryLocalService;
 import com.liferay.template.model.TemplateEntry;
 import com.liferay.template.service.TemplateEntryLocalService;
-
-import jakarta.servlet.ServletContext;
 
 import java.io.File;
 import java.io.IOException;
@@ -397,6 +397,7 @@ public class BundleSiteInitializerTest {
 					logEntries,
 					"Widget page with friendly URL " +
 						"/test-private-child-layout-1 is deprecated"));
+			Assert.assertFalse(_hasLogEntryPriority(logEntries, "WARN"));
 		}
 		finally {
 			bundle1.uninstall();
@@ -634,6 +635,55 @@ public class BundleSiteInitializerTest {
 		finally {
 			PrincipalThreadLocal.setName(name);
 
+			FileUtil.deltree(tempDir);
+		}
+	}
+
+	@Test
+	public void testInitializeWithSystemVocabularyAfterDefaultLocaleChange()
+		throws Exception {
+
+		File tempDir = FileUtil.createTempFolder();
+
+		try {
+			File taxonomyVocabulariesDir = new File(
+				tempDir, "site-initializer/taxonomy-vocabularies/group");
+
+			taxonomyVocabulariesDir.mkdirs();
+
+			FileUtil.write(
+				new File(
+					taxonomyVocabulariesDir,
+					RandomTestUtil.randomString() + ".json"),
+				JSONUtil.put(
+					"externalReferenceCode", "TESTSYSTEMVOCABULARY"
+				).put(
+					"name", "Test System Vocabulary"
+				).put(
+					"system", true
+				).toString());
+
+			SiteInitializer siteInitializer = _siteInitializerFactory.create(
+				new File(tempDir, "site-initializer"), null);
+
+			siteInitializer.initialize(_group.getGroupId());
+
+			try (SafeCloseable safeCloseable =
+					LocaleThreadLocal.setDefaultLocaleWithSafeCloseable(
+						LocaleUtil.SPAIN)) {
+
+				siteInitializer.initialize(_group.getGroupId());
+			}
+
+			AssetVocabulary assetVocabulary =
+				_assetVocabularyLocalService.fetchGroupVocabulary(
+					_group.getGroupId(), "Test System Vocabulary");
+
+			Assert.assertEquals(
+				"TESTSYSTEMVOCABULARY",
+				assetVocabulary.getExternalReferenceCode());
+		}
+		finally {
 			FileUtil.deltree(tempDir);
 		}
 	}
@@ -4167,11 +4217,10 @@ public class BundleSiteInitializerTest {
 			allowedServiceSignatures2.size());
 	}
 
-	private void _assertSegmentsEntries() {
+	private void _assertSegmentsEntries() throws Exception {
 		Assert.assertEquals(
 			2,
-			_segmentsEntryLocalService.getSegmentsEntriesCount(
-				_group.getGroupId()));
+			SegmentsEntryTestUtil.getSegmentsEntriesCount(_group.getGroupId()));
 
 		SegmentsEntry segmentsEntry1 =
 			_segmentsEntryLocalService.fetchSegmentsEntry(
@@ -4361,6 +4410,25 @@ public class BundleSiteInitializerTest {
 		typeSettings = siteNavigationMenuItem3.getTypeSettings();
 
 		Assert.assertTrue(typeSettings.contains("Other Links"));
+
+		List<SiteNavigationMenuItem> childSiteNavigationMenuItems =
+			_siteNavigationMenuItemLocalService.getSiteNavigationMenuItems(
+				siteNavigationMenu.getSiteNavigationMenuId(),
+				siteNavigationMenuItem3.getSiteNavigationMenuItemId());
+
+		SiteNavigationMenuItem childSiteNavigationMenuItem =
+			childSiteNavigationMenuItems.get(1);
+
+		Assert.assertEquals(
+			"TESTSITENAVIGATIONMENUITEM10",
+			childSiteNavigationMenuItem.getExternalReferenceCode());
+		Assert.assertEquals(
+			SiteNavigationMenuItemTypeConstants.LAYOUT,
+			childSiteNavigationMenuItem.getType());
+
+		Assert.assertEquals(
+			childSiteNavigationMenuItems.toString(), 2,
+			childSiteNavigationMenuItems.size());
 
 		SiteNavigationMenuItem siteNavigationMenuItem4 =
 			siteNavigationMenuItems.get(3);
@@ -4946,6 +5014,18 @@ public class BundleSiteInitializerTest {
 		return false;
 	}
 
+	private boolean _hasLogEntryPriority(
+		List<LogEntry> logEntries, String priority) {
+
+		for (LogEntry logEntry : logEntries) {
+			if (Objects.equals(logEntry.getPriority(), priority)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	private void _test1(SiteInitializer siteInitializer) throws Exception {
 		siteInitializer.initialize(_group.getGroupId());
 
@@ -5236,10 +5316,6 @@ public class BundleSiteInitializerTest {
 	private Portal _portal;
 
 	@Inject
-	private ProductSpecificationResource.Factory
-		_productSpecificationResourceFactory;
-
-	@Inject
 	private ResourceActionLocalService _resourceActionLocalService;
 
 	@Inject
@@ -5258,9 +5334,6 @@ public class BundleSiteInitializerTest {
 	private SegmentsExperienceLocalService _segmentsExperienceLocalService;
 
 	private ServiceContext _serviceContext;
-
-	@Inject
-	private ServletContext _servletContext;
 
 	@Inject
 	private SiteInitializerFactory _siteInitializerFactory;

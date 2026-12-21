@@ -33,6 +33,7 @@ import com.liferay.headless.admin.user.internal.dto.v1_0.util.RoleBriefUtil;
 import com.liferay.headless.admin.user.internal.dto.v1_0.util.TaxonomyCategoryBriefUtil;
 import com.liferay.headless.admin.user.internal.dto.v1_0.util.UserAccountBriefUtil;
 import com.liferay.headless.admin.user.internal.dto.v1_0.util.WebUrlUtil;
+import com.liferay.headless.admin.user.internal.util.v1_0.OrganizationUtil;
 import com.liferay.petra.function.transform.TransformUtil;
 import com.liferay.portal.kernel.language.Language;
 import com.liferay.portal.kernel.model.Address;
@@ -40,10 +41,9 @@ import com.liferay.portal.kernel.model.Country;
 import com.liferay.portal.kernel.model.Image;
 import com.liferay.portal.kernel.model.ListType;
 import com.liferay.portal.kernel.model.OrgLabor;
+import com.liferay.portal.kernel.model.OrganizationConstants;
 import com.liferay.portal.kernel.model.Region;
 import com.liferay.portal.kernel.security.auth.CompanyThreadLocal;
-import com.liferay.portal.kernel.security.permission.PermissionChecker;
-import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
 import com.liferay.portal.kernel.service.CountryService;
 import com.liferay.portal.kernel.service.EmailAddressService;
 import com.liferay.portal.kernel.service.ImageLocalService;
@@ -106,20 +106,13 @@ public class OrganizationResourceDTOConverter
 			_organizationLocalService.fetchOrganizationByExternalReferenceCode(
 				externalReferenceCode, CompanyThreadLocal.getCompanyId());
 
-		if (organization == null) {
-			long organizationId = GetterUtil.getLong(externalReferenceCode);
-
-			if (_hasUserOrganization(organizationId)) {
-				organization = _organizationLocalService.getOrganization(
-					organizationId);
-			}
-			else {
-				organization = _organizationService.getOrganization(
-					organizationId);
-			}
+		if (organization != null) {
+			return OrganizationUtil.getOrganization(
+				organization.getOrganizationId());
 		}
 
-		return organization;
+		return OrganizationUtil.getOrganization(
+			GetterUtil.getLong(externalReferenceCode));
 	}
 
 	@Override
@@ -326,9 +319,19 @@ public class OrganizationResourceDTOConverter
 						}
 					});
 				setParentOrganization(
-					() -> organizationResourceDTOConverter.toDTO(
-						dtoConverterContext,
-						organization.getParentOrganization()));
+					() -> {
+						if (organization.getParentOrganizationId() ==
+								OrganizationConstants.
+									DEFAULT_PARENT_ORGANIZATION_ID) {
+
+							return null;
+						}
+
+						return organizationResourceDTOConverter.toDTO(
+							dtoConverterContext,
+							OrganizationUtil.getOrganization(
+								organization.getParentOrganizationId()));
+					});
 				setPermissions(
 					() -> NestedFieldsSupplier.supply(
 						"permissions",
@@ -372,7 +375,7 @@ public class OrganizationResourceDTOConverter
 					() -> NestedFieldsSupplier.supply(
 						"userAccountBriefs",
 						fieldName -> TransformUtil.transformToArray(
-							_userLocalService.getOrganizationUsers(
+							_userService.getOrganizationUsers(
 								organization.getOrganizationId()),
 							UserAccountBriefUtil::toUserAccountBrief,
 							UserAccountBrief.class)));
@@ -410,18 +413,6 @@ public class OrganizationResourceDTOConverter
 		};
 
 		return decimalFormat.format(hour);
-	}
-
-	private boolean _hasUserOrganization(long organizationId) {
-		PermissionChecker permissionChecker =
-			PermissionThreadLocal.getPermissionChecker();
-
-		if (permissionChecker == null) {
-			return false;
-		}
-
-		return _organizationLocalService.hasUserOrganization(
-			permissionChecker.getUserId(), organizationId);
 	}
 
 	private Service _toService(OrgLabor orgLabor) throws Exception {

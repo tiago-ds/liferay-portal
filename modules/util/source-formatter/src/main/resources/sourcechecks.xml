@@ -780,6 +780,10 @@
 
 		<!-- Liferay Source Checks -->
 
+		<check name="BlankPropertyToStringCheck">
+			<category name="Styling" />
+			<description name="Finds cases where `StringUtil.merge` should be used (instead of `ArrayUtil.toString` or `ListUtil.toString` with a blank or null property name)." />
+		</check>
 		<check name="CopyrightCheck">
 			<category name="Styling" />
 			<description name="Validates `copyright` header." />
@@ -925,6 +929,10 @@
 			<category name="Performance" />
 			<description name="Checks that we do not concatenate more than 3 String objects." />
 		</check>
+		<check name="JavaPanelAppPortletIdCheck">
+			<category name="Miscellaneous" />
+			<description name="Finds unnecessary `getPortletId` overrides in panel apps." />
+		</check>
 		<check name="JavaProviderTypeAnnotationCheck">
 			<category name="Bug Prevention" />
 			<description name="Performs several checks on classes with `@ProviderType` annotation." />
@@ -940,6 +948,10 @@
 		<check name="JavaRunSQLCheck">
 			<category name="Styling" />
 			<description name="Applies rules to enforce consistency in code style." />
+		</check>
+		<check name="JavaScreenNavigationEntryKeyCheck">
+			<category name="Miscellaneous" />
+			<description name="Finds unnecessary `getEntryKey` overrides in screen navigation entries." />
 		</check>
 		<check name="JavaServiceHopCheck">
 			<category name="Performance" />
@@ -1449,6 +1461,10 @@
 
 		<!-- Liferay Source Checks -->
 
+		<check name="BlankPropertyToStringCheck">
+			<category name="Styling" />
+			<description name="Finds cases where `StringUtil.merge` should be used (instead of `ArrayUtil.toString` or `ListUtil.toString` with a blank or null property name)." />
+		</check>
 		<check name="CopyrightCheck">
 			<category name="Styling" />
 			<description name="Validates `copyright` header." />

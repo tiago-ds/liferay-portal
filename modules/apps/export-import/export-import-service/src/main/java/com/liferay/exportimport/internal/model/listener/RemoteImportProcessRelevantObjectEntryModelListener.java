@@ -25,12 +25,15 @@ import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
 import com.liferay.portal.kernel.service.GroupLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.permission.PortletPermissionUtil;
+import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.MapUtil;
 import com.liferay.portal.kernel.util.PortletKeys;
+import com.liferay.portal.kernel.util.Time;
 
 import java.io.Serializable;
 
+import java.util.Date;
 import java.util.Map;
 import java.util.Objects;
 
@@ -152,29 +155,15 @@ public class RemoteImportProcessRelevantObjectEntryModelListener
 			ObjectEntry originalObjectEntry, ObjectEntry objectEntry)
 		throws ModelListenerException {
 
-		Map<String, Serializable> originalValues =
-			originalObjectEntry.getValues();
-		Map<String, Serializable> values = objectEntry.getValues();
+		if ((objectEntry.getExpirationDate() == null) &&
+			ArrayUtil.contains(
+				RemoteInstanceConstants.STATUSES_COMPLETED,
+				MapUtil.getInteger(objectEntry.getValues(), "importStatus"))) {
 
-		for (String key : _OBJECT_FIELD_NAMES) {
-			if (!values.containsKey(key) ||
-				Objects.equals(originalValues.get(key), values.get(key))) {
-
-				continue;
-			}
-
-			throw new ModelListenerException(
-				new ObjectEntryValuesException.InvalidObjectField(
-					null,
-					"The export process and remote instance cannot change",
-					"the-export-process-and-remote-instance-cannot-change"));
+			objectEntry.setExpirationDate(
+				new Date(System.currentTimeMillis() + Time.DAY));
 		}
 	}
-
-	private static final String[] _OBJECT_FIELD_NAMES = {
-		"exportProcessId",
-		RemoteInstanceConstants.OBJECT_FIELD_NAME_REMOTE_INSTANCE_ID
-	};
 
 	@Reference
 	private BackgroundTaskManager _backgroundTaskManager;

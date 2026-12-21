@@ -48,6 +48,7 @@ import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.test.util.UserGroupTestUtil;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
+import com.liferay.portal.kernel.util.GetterUtil;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.Http;
 import com.liferay.portal.kernel.util.LocaleUtil;
@@ -117,6 +118,7 @@ public class NotificationTemplateResourceTest
 		super.testGetNotificationTemplatesPage();
 
 		_testGetNotificationTemplatesPageWithObjectDefinitionIdFilter();
+		_testGetNotificationTemplatesPageWithSearch();
 		_testGetNotificationTemplatesPageWithSystemFilter();
 	}
 
@@ -252,6 +254,36 @@ public class NotificationTemplateResourceTest
 		_testPutNotificationTemplateWithObjectDefinition();
 		_testPutNotificationTemplateWithPermissions();
 		_testPutNotificationTemplateWithRecipientsWithoutViewPermission();
+	}
+
+	@Override
+	@Test
+	public void testPutNotificationTemplateByExternalReferenceCode()
+		throws Exception {
+
+		super.testPutNotificationTemplateByExternalReferenceCode();
+
+		com.liferay.notification.model.NotificationTemplate
+			serviceBuilderNotificationTemplate =
+				_notificationTemplateLocalService.addNotificationTemplate(
+					RandomTestUtil.randomString(),
+					_userLocalService.getGuestUserId(
+						TestPropsValues.getCompanyId()),
+					NotificationConstants.TYPE_USER_NOTIFICATION);
+
+		_notificationTemplates.add(serviceBuilderNotificationTemplate);
+
+		NotificationTemplate notificationTemplate =
+			notificationTemplateResource.
+				putNotificationTemplateByExternalReferenceCode(
+					serviceBuilderNotificationTemplate.
+						getExternalReferenceCode(),
+					randomNotificationTemplate());
+
+		Creator creator = notificationTemplate.getCreator();
+
+		Assert.assertEquals(
+			TestPropsValues.getUserId(), GetterUtil.getLong(creator.getId()));
 	}
 
 	@Override
@@ -645,6 +677,28 @@ public class NotificationTemplateResourceTest
 		Assert.assertFalse(
 			notificationTemplateIds.contains(
 				objectNotificationTemplate.getId()));
+	}
+
+	private void _testGetNotificationTemplatesPageWithSearch()
+		throws Exception {
+
+		NotificationTemplate notificationTemplate1 = _addNotificationTemplate(
+			randomNotificationTemplate());
+		NotificationTemplate notificationTemplate2 = _addNotificationTemplate(
+			randomNotificationTemplate());
+
+		Page<NotificationTemplate> page =
+			notificationTemplateResource.getNotificationTemplatesPage(
+				notificationTemplate1.getName(), null, null,
+				Pagination.of(1, 100), null);
+
+		List<Long> notificationTemplateIds = TransformUtil.transform(
+			page.getItems(), NotificationTemplate::getId);
+
+		Assert.assertTrue(
+			notificationTemplateIds.contains(notificationTemplate1.getId()));
+		Assert.assertFalse(
+			notificationTemplateIds.contains(notificationTemplate2.getId()));
 	}
 
 	private void _testGetNotificationTemplatesPageWithSystemFilter()

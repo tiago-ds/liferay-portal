@@ -65,12 +65,16 @@ export function LocationMap({
 		}
 
 		const content = getPopoverContent(title, value.address);
+		const label = title || value.address;
 		const nativeMarker = marker._nativeMarker;
 
 		if (mapProviderKey === MAP_PROVIDER.googleMaps) {
+			nativeMarker.setTitle(label);
+
 			const infoWindow = new (window as any).google.maps.InfoWindow({
 				content,
 				disableAutoPan: true,
+				headerDisabled: true,
 			});
 
 			const open = () =>
@@ -91,15 +95,25 @@ export function LocationMap({
 				return;
 			}
 
+			// The marker is reached with the keyboard as a click, so a hover
+			// popover also opens on click.
+
+			marker.on('click', open);
 			marker.on('mouseover', open);
 			marker.on('mouseout', () => infoWindow.close());
 
 			return;
 		}
 
+		const markerElement = nativeMarker.getElement();
+
+		markerElement?.setAttribute('alt', label);
+		markerElement?.setAttribute('title', label);
+
 		const {iconAnchor, tooltipAnchor} = nativeMarker.options.icon.options;
 
 		nativeMarker.bindTooltip(content, {
+			className: 'object-field__location-tooltip',
 			direction: 'top',
 			offset: [-tooltipAnchor[0], -(iconAnchor[1] + tooltipAnchor[1])],
 			permanent: popover !== 'hover',
@@ -109,6 +123,14 @@ export function LocationMap({
 			nativeMarker.closeTooltip();
 
 			marker.on('click', () => nativeMarker.toggleTooltip());
+		}
+		else if (popover === 'hover') {
+			markerElement?.addEventListener('focus', () =>
+				nativeMarker.openTooltip()
+			);
+			markerElement?.addEventListener('blur', () =>
+				nativeMarker.closeTooltip()
+			);
 		}
 	};
 

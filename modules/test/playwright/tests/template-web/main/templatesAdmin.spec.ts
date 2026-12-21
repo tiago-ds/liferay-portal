@@ -12,11 +12,13 @@ import {featureFlagsTest} from '../../../fixtures/featureFlagsTest';
 import {isolatedSiteTest} from '../../../fixtures/isolatedSiteTest';
 import {loginTest} from '../../../fixtures/loginTest';
 import {pageViewModePagesTest} from '../../../fixtures/pageViewModePagesTest';
+import {systemSettingsPageTest} from '../../../fixtures/systemSettingsPageTest';
 import {liferayConfig} from '../../../liferay.config';
 import {clickAndExpectToBeVisible} from '../../../utils/clickAndExpectToBeVisible';
 import fillAndClickOutside from '../../../utils/fillAndClickOutside';
 import getGlobalSite from '../../../utils/getGlobalSite';
 import getRandomString from '../../../utils/getRandomString';
+import getDataStructureDefinition from '../../journal-web/main/utils/getDataStructureDefinition';
 import {data} from './dependencies/payload_page_with_21_breadcrumbs';
 import {templatesPageTest} from './fixtures/templatesPageTest';
 
@@ -28,7 +30,8 @@ const test = mergeTests(
 	}),
 	loginTest(),
 	templatesPageTest,
-	pageViewModePagesTest
+	pageViewModePagesTest,
+	systemSettingsPageTest
 );
 
 test(
@@ -253,6 +256,70 @@ test(
 );
 
 test(
+	'Ensure the new template properties show the given template key',
+	{
+		tag: '@LPD-119248',
+	},
+	async ({page, site, systemSettingsPage, templatesPage}) => {
+		await test.step('Allow custom template keys', async () => {
+			await systemSettingsPage.goToConfiguration(
+				'com.liferay.dynamic.data.mapping.configuration.DDMWebConfiguration'
+			);
+
+			await systemSettingsPage.checkOption(
+				'Autogenerate Template Key',
+				false
+			);
+
+			await systemSettingsPage.saveAndWaitForAlert();
+		});
+
+		const templateKey = '&lt;' + getRandomString() + '&gt;';
+
+		try {
+			await test.step('Ensure the information template key is shown as given', async () => {
+				await templatesPage.goto(site.friendlyUrlPath);
+
+				await templatesPage.createInformationTemplate({
+					itemType: 'Blogs Entry',
+					name: getRandomString(),
+				});
+
+				await templatesPage.gotoNewTemplateProperties({
+					siteUrl: site.friendlyUrlPath,
+					tabs1: 'information-templates',
+					templateEntryId: templatesPage.getTemplateEntryId(),
+					templateKey,
+				});
+
+				await expect
+					.soft(page.getByLabel('Template Key'))
+					.toHaveValue(templateKey);
+			});
+
+			await test.step('Ensure the widget template key is shown as given', async () => {
+				await templatesPage.gotoNewTemplateProperties({
+					siteUrl: site.friendlyUrlPath,
+					tabs1: 'widget-templates',
+					templateKey,
+				});
+
+				await expect
+					.soft(page.getByLabel('Template Key'))
+					.toHaveValue(templateKey);
+			});
+		}
+		finally {
+			await systemSettingsPage.goToConfiguration(
+				'com.liferay.dynamic.data.mapping.configuration.DDMWebConfiguration'
+			);
+
+			await systemSettingsPage.resetToDefaultValues();
+		}
+	}
+);
+
+test(
 	'Escape a malicious redirect parameter in the widget template editor cancel link',
 	{
 		tag: '@LPD-92458',
@@ -290,6 +357,46 @@ test(
 		await expect(
 			page.locator('a[href*="alert(document.domain)"]')
 		).toHaveCount(0);
+	}
+);
+
+test(
+	'View the item subtype of an information template as text in the properties panel',
+	{
+		tag: '@LPD-120003',
+	},
+	async ({apiHelpers, page, site, templatesPage}) => {
+
+		// Create a web content structure whose name contains markup
+
+		const structureName = `<b>${getRandomString()}</b>`;
+
+		await apiHelpers.dataEngine.createStructure(
+			site.id,
+			getDataStructureDefinition({
+				defaultLanguageId: 'en_US',
+				fields: [{fieldType: 'text', name: 'Text'}],
+				name: structureName,
+			})
+		);
+
+		// Create an information template for that structure
+
+		await templatesPage.goto(site.friendlyUrlPath);
+
+		await templatesPage.createInformationTemplate({
+			itemSubtype: structureName,
+			itemType: 'Web Content Article',
+			name: getRandomString(),
+		});
+
+		// Assert the structure name is shown as text
+
+		await page.getByLabel('Properties').click();
+
+		await expect(
+			page.locator('p').filter({hasText: structureName})
+		).toBeVisible();
 	}
 );
 

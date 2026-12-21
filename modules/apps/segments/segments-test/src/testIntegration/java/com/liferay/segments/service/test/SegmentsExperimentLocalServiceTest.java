@@ -16,7 +16,6 @@ import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.model.User;
-import com.liferay.portal.kernel.service.ClassNameLocalService;
 import com.liferay.portal.kernel.service.LayoutLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.ServiceContextThreadLocal;
@@ -99,7 +98,7 @@ public class SegmentsExperimentLocalServiceTest {
 	@Test
 	public void testAddSegmentsExperiment() throws Exception {
 		_testAddSegmentsExperiment();
-		_testAddSegmentsExperimentWithAudienceSegmentsEntry();
+		_testAddSegmentsExperimentWithAudiencesEntrySegmentsEntry();
 		_testAddSegmentsExperimentWithEmptyName();
 		_testAddSegmentsExperimentWithExistingExperimentInDraft();
 		_testAddSegmentsExperimentWithExistingExperimentInPaused();
@@ -430,7 +429,7 @@ public class SegmentsExperimentLocalServiceTest {
 			segmentsExperimentRels.size());
 	}
 
-	private void _testAddSegmentsExperimentWithAudienceSegmentsEntry()
+	private void _testAddSegmentsExperimentWithAudiencesEntrySegmentsEntry()
 		throws Exception {
 
 		_setUpLayout();
@@ -438,10 +437,10 @@ public class SegmentsExperimentLocalServiceTest {
 		SegmentsEntry segmentsEntry = SegmentsTestUtil.addSegmentsEntry(
 			RandomTestUtil.randomString(), RandomTestUtil.randomString(),
 			RandomTestUtil.randomString(), null,
-			SegmentsEntryConstants.SOURCE_AUDIENCE,
+			SegmentsEntryConstants.SOURCE_AUDIENCES_ENTRY,
 			ServiceContextTestUtil.getServiceContext(_group.getGroupId()));
 
-		SegmentsExperience audienceSegmentsExperience =
+		SegmentsExperience audiencesEntrySegmentsExperience =
 			_publishSegmentsExperience(
 				SegmentsTestUtil.addSegmentsExperience(
 					_group.getGroupId(),
@@ -451,7 +450,7 @@ public class SegmentsExperimentLocalServiceTest {
 		AssertUtils.assertFailure(
 			SegmentsExperimentTypeException.class,
 			"Invalid segments entry type",
-			() -> _addSegmentsExperiment(audienceSegmentsExperience));
+			() -> _addSegmentsExperiment(audiencesEntrySegmentsExperience));
 	}
 
 	private void _testAddSegmentsExperimentWithEmptyName() throws Exception {
@@ -968,7 +967,7 @@ public class SegmentsExperimentLocalServiceTest {
 			segmentsExperience2);
 
 		SegmentsExperience variantSegmentsExperience =
-			_segmentsExperienceLocalService.appendSegmentsExperience(
+			SegmentsTestUtil.appendSegmentsExperience(
 				TestPropsValues.getUserId(), _group.getGroupId(),
 				segmentsEntry.getExternalReferenceCode(), null,
 				_draftLayout.getPlid(), RandomTestUtil.randomLocaleStringMap(),
@@ -1066,7 +1065,7 @@ public class SegmentsExperimentLocalServiceTest {
 			segmentsExperience1);
 
 		SegmentsExperience variantSegmentsExperience =
-			_segmentsExperienceLocalService.appendSegmentsExperience(
+			SegmentsTestUtil.appendSegmentsExperience(
 				TestPropsValues.getUserId(), _group.getGroupId(),
 				segmentsEntry.getExternalReferenceCode(), null,
 				_draftLayout.getPlid(), RandomTestUtil.randomLocaleStringMap(),
@@ -1162,7 +1161,7 @@ public class SegmentsExperimentLocalServiceTest {
 				_layout.getPlid());
 
 		SegmentsExperience variantSegmentsExperience =
-			_segmentsExperienceLocalService.appendSegmentsExperience(
+			SegmentsTestUtil.appendSegmentsExperience(
 				TestPropsValues.getUserId(), _group.getGroupId(),
 				segmentsEntry.getExternalReferenceCode(), null,
 				_draftLayout.getPlid(), RandomTestUtil.randomLocaleStringMap(),
@@ -1445,9 +1444,6 @@ public class SegmentsExperimentLocalServiceTest {
 		Assert.assertEquals(
 			description, updatedSegmentsExperiment.getDescription());
 	}
-
-	@Inject
-	private ClassNameLocalService _classNameLocalService;
 
 	private Layout _draftLayout;
 

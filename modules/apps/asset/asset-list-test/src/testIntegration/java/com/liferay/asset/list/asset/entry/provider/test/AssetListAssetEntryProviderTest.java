@@ -497,6 +497,7 @@ public class AssetListAssetEntryProviderTest {
 	@TestInfo("LPD-89770")
 	public void testGetAssetEntryQuery() throws Exception {
 		_depotEntry = _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			HashMapBuilder.put(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()
 			).build(),
@@ -563,7 +564,7 @@ public class AssetListAssetEntryProviderTest {
 
 		_assetListEntryAudienceEntryRelLocalService.
 			addAssetListEntryAudienceEntryRel(
-				TestPropsValues.getUserId(), _group.getGroupId(),
+				TestPropsValues.getUserId(), _group.getGroupId(), true,
 				assetListEntry.getAssetListEntryId(), audienceEntryERC1, 0,
 				_getTypeSettings(keyword2), _serviceContext);
 
@@ -573,7 +574,7 @@ public class AssetListAssetEntryProviderTest {
 
 		_assetListEntryAudienceEntryRelLocalService.
 			addAssetListEntryAudienceEntryRel(
-				TestPropsValues.getUserId(), _group.getGroupId(),
+				TestPropsValues.getUserId(), _group.getGroupId(), true,
 				assetListEntry.getAssetListEntryId(), audienceEntryERC2, 1,
 				_getTypeSettings(RandomTestUtil.randomString()),
 				_serviceContext);
@@ -1399,7 +1400,7 @@ public class AssetListAssetEntryProviderTest {
 
 		_assetListEntryAudienceEntryRelLocalService.
 			addAssetListEntryAudienceEntryRel(
-				TestPropsValues.getUserId(), _group.getGroupId(),
+				TestPropsValues.getUserId(), _group.getGroupId(), true,
 				assetListEntry.getAssetListEntryId(), audienceEntryERC1, 0,
 				_getTypeSettings(
 					AssetListTestUtil.getFilterJSONObject(
@@ -1413,7 +1414,7 @@ public class AssetListAssetEntryProviderTest {
 
 		_assetListEntryAudienceEntryRelLocalService.
 			addAssetListEntryAudienceEntryRel(
-				TestPropsValues.getUserId(), _group.getGroupId(),
+				TestPropsValues.getUserId(), _group.getGroupId(), true,
 				assetListEntry.getAssetListEntryId(), audienceEntryERC2, 1,
 				_getTypeSettings(
 					AssetListTestUtil.getFilterJSONObject(
@@ -2131,7 +2132,7 @@ public class AssetListAssetEntryProviderTest {
 
 		_assetListEntryAudienceEntryRelLocalService.
 			addAssetListEntryAudienceEntryRel(
-				TestPropsValues.getUserId(), _group.getGroupId(),
+				TestPropsValues.getUserId(), _group.getGroupId(), true,
 				assetListEntry.getAssetListEntryId(), audienceEntryERC1, 0,
 				null, _serviceContext);
 
@@ -2151,7 +2152,7 @@ public class AssetListAssetEntryProviderTest {
 
 		_assetListEntryAudienceEntryRelLocalService.
 			addAssetListEntryAudienceEntryRel(
-				TestPropsValues.getUserId(), _group.getGroupId(),
+				TestPropsValues.getUserId(), _group.getGroupId(), true,
 				assetListEntry.getAssetListEntryId(), audienceEntryERC2, 1,
 				null, _serviceContext);
 
@@ -2475,6 +2476,7 @@ public class AssetListAssetEntryProviderTest {
 
 	private DepotEntry _addDepotEntry() throws Exception {
 		return _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			HashMapBuilder.put(
 				LocaleUtil.getDefault(), RandomTestUtil.randomString()
 			).build(),

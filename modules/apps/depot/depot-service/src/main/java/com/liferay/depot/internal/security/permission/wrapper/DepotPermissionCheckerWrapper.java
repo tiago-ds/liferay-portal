@@ -322,6 +322,10 @@ public class DepotPermissionCheckerWrapper extends PermissionCheckerWrapper {
 		else if (StringUtil.equals(name, Role.class.getName())) {
 			Role role = _roleLocalService.fetchRole(primKey);
 
+			if ((role != null) && (role.getCompanyId() != getCompanyId())) {
+				return null;
+			}
+
 			if ((role != null) &&
 				(role.getType() == RoleConstants.TYPE_DEPOT)) {
 
@@ -332,7 +336,11 @@ public class DepotPermissionCheckerWrapper extends PermissionCheckerWrapper {
 						return true;
 					}
 
-					if (!_supportedRoleActionIds.contains(actionId)) {
+					if (!_supportedRoleActionIds.contains(actionId) ||
+						((groupId == 0) &&
+						 StringUtil.equals(
+							 actionId, ActionKeys.ASSIGN_MEMBERS))) {
+
 						return null;
 					}
 

@@ -124,6 +124,7 @@ import com.liferay.portal.kernel.search.Sort;
 import com.liferay.portal.kernel.search.filter.BooleanFilter;
 import com.liferay.portal.kernel.search.filter.Filter;
 import com.liferay.portal.kernel.search.filter.TermFilter;
+import com.liferay.portal.kernel.security.auth.PrincipalException;
 import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.security.permission.InlineSQLHelper;
 import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
@@ -159,7 +160,6 @@ import com.liferay.portal.odata.filter.expression.Expression;
 import com.liferay.portal.search.aggregation.Aggregations;
 import com.liferay.portal.search.aggregation.bucket.FilterAggregation;
 import com.liferay.portal.search.aggregation.bucket.NestedAggregation;
-import com.liferay.portal.search.legacy.searcher.SearchRequestBuilderFactory;
 import com.liferay.portal.search.query.QueriesUtil;
 import com.liferay.portal.search.searcher.SearchRequestBuilder;
 import com.liferay.portal.service.PersistedModelLocalServiceRegistryUtil;
@@ -932,7 +932,7 @@ public class DefaultObjectEntryManagerImpl
 				searchContext.setLocale(dtoConverterContext.getLocale());
 
 				SearchRequestBuilder searchRequestBuilder =
-					_searchRequestBuilderFactory.builder(searchContext);
+					new SearchRequestBuilder(searchContext);
 
 				_processVulcanAggregation(
 					_aggregations, searchRequestBuilder, aggregation);
@@ -1879,7 +1879,7 @@ public class DefaultObjectEntryManagerImpl
 
 		if (objectRelationship.isEdge()) {
 			com.liferay.object.model.ObjectEntry
-				nestedServiceBuilderObjectEntry =
+				serviceBuilderNestedObjectEntry =
 					_objectEntryService.fetchObjectEntry(
 						nestedObjectEntry.getExternalReferenceCode(), groupId,
 						relatedObjectDefinition.getObjectDefinitionId());
@@ -1888,7 +1888,7 @@ public class DefaultObjectEntryManagerImpl
 					ObjectEntryThreadLocal.
 						setSkipRootObjectEntryVersionWithSafeCloseable(true)) {
 
-				if (nestedServiceBuilderObjectEntry == null) {
+				if (serviceBuilderNestedObjectEntry == null) {
 					nestedObjectEntry = addRelatedObjectEntry(
 						dtoConverterContext,
 						serviceBuilderObjectEntry.getExternalReferenceCode(),
@@ -1914,16 +1914,16 @@ public class DefaultObjectEntryManagerImpl
 		}
 		else {
 			com.liferay.object.model.ObjectEntry
-				nestedServiceBuilderObjectEntry = null;
+				serviceBuilderNestedObjectEntry = null;
 
 			if (partialUpdate) {
-				nestedServiceBuilderObjectEntry =
+				serviceBuilderNestedObjectEntry =
 					_objectEntryService.fetchObjectEntry(
 						nestedObjectEntry.getExternalReferenceCode(), groupId,
 						relatedObjectDefinition.getObjectDefinitionId());
 			}
 
-			if (nestedServiceBuilderObjectEntry == null) {
+			if (serviceBuilderNestedObjectEntry == null) {
 				nestedObjectEntry = objectEntryManager.updateObjectEntry(
 					objectDefinition.getCompanyId(), dtoConverterContext,
 					nestedObjectEntry.getExternalReferenceCode(),
@@ -1933,7 +1933,7 @@ public class DefaultObjectEntryManagerImpl
 				nestedObjectEntry = _updateObjectEntry(
 					0L, dtoConverterContext, relatedObjectDefinition,
 					nestedObjectEntry,
-					nestedServiceBuilderObjectEntry.getObjectEntryId(), true,
+					serviceBuilderNestedObjectEntry.getObjectEntryId(), true,
 					true);
 			}
 		}
@@ -2688,8 +2688,9 @@ public class DefaultObjectEntryManagerImpl
 	}
 
 	private Map<String, Object> _getNestedObjectEntryProperties(
-		Map<String, Object> nestedObjectEntryProperties,
-		long objectDefinitionId) {
+			Map<String, Object> nestedObjectEntryProperties,
+			long objectDefinitionId)
+		throws Exception {
 
 		Map<String, Object> properties =
 			(Map<String, Object>)nestedObjectEntryProperties.get("properties");
@@ -2702,6 +2703,7 @@ public class DefaultObjectEntryManagerImpl
 		}
 
 		_removeReadOnlyProperties(objectDefinitionId, properties);
+		_removeDeletedFileEntries(objectDefinitionId, properties);
 
 		properties.put(
 			"externalReferenceCode",
@@ -3399,9 +3401,18 @@ public class DefaultObjectEntryManagerImpl
 						!ObjectEntryThreadLocal.
 							isSkipObjectEntryResourcePermission()) {
 
-						_objectEntryService.checkModelResourcePermission(
-							modelResourcePermission, serviceBuilderObjectEntry,
-							ActionKeys.VIEW);
+						try {
+							_objectEntryService.checkModelResourcePermission(
+								modelResourcePermission,
+								serviceBuilderObjectEntry, ActionKeys.VIEW);
+						}
+						catch (PrincipalException principalException) {
+							if (_log.isDebugEnabled()) {
+								_log.debug(principalException);
+							}
+
+							return null;
+						}
 					}
 
 					return serviceBuilderObjectEntry;
@@ -3585,6 +3596,22 @@ public class DefaultObjectEntryManagerImpl
 		Sort sort = sorts[0];
 
 		if (Objects.equals(sort.getFieldName(), "id") && !sort.isReverse()) {
+			return true;
+		}
+
+		return false;
+	}
+
+	private boolean _isDeletedFileEntry(Object value) throws Exception {
+		if (!(value instanceof Map<?, ?>)) {
+			return false;
+		}
+
+		long fileEntryId = MapUtil.getLong((Map<String, ?>)value, "id");
+
+		if ((fileEntryId > 0) &&
+			(_dlAppService.fetchFileEntry(fileEntryId) == null)) {
+
 			return true;
 		}
 
@@ -3901,6 +3928,46 @@ public class DefaultObjectEntryManagerImpl
 			primaryKey2, serviceContext);
 	}
 
+	private void _removeDeletedFileEntries(
+			long objectDefinitionId, Map<String, Object> properties)
+		throws Exception {
+
+		List<ObjectField> objectFields =
+			_objectFieldLocalService.getCustomObjectFields(objectDefinitionId);
+
+		for (ObjectField objectField : objectFields) {
+			if (!objectField.compareBusinessType(
+					ObjectFieldConstants.BUSINESS_TYPE_ATTACHMENT)) {
+
+				continue;
+			}
+
+			if (_isDeletedFileEntry(properties.get(objectField.getName()))) {
+				properties.put(objectField.getName(), null);
+			}
+
+			if (!objectField.isLocalized()) {
+				continue;
+			}
+
+			Map<String, Object> localizedValues =
+				(Map<String, Object>)properties.get(
+					objectField.getI18nObjectFieldName());
+
+			if (localizedValues == null) {
+				continue;
+			}
+
+			for (Map.Entry<String, Object> entry : localizedValues.entrySet()) {
+				if (!_isDeletedFileEntry(entry.getValue())) {
+					continue;
+				}
+
+				entry.setValue(null);
+			}
+		}
+	}
+
 	private void _removeReadOnlyProperties(
 		long objectDefinitionId, Map<String, Object> properties) {
 
@@ -3908,7 +3975,8 @@ public class DefaultObjectEntryManagerImpl
 			_objectFieldLocalService.getCustomObjectFields(objectDefinitionId);
 
 		for (ObjectField objectField : objectFields) {
-			if (!ObjectFieldUtil.isReadOnly(
+			if (ObjectFieldUtil.isImmutable(objectField) ||
+				!ObjectFieldUtil.isReadOnly(
 					ddmExpressionFactory, objectField, properties)) {
 
 				continue;
@@ -3924,8 +3992,7 @@ public class DefaultObjectEntryManagerImpl
 		throws Exception {
 
 		if ((objectField == null) ||
-			!Objects.equals(
-				objectField.getBusinessType(),
+			!objectField.compareBusinessType(
 				ObjectFieldConstants.BUSINESS_TYPE_TEXT)) {
 
 			return;
@@ -4301,8 +4368,7 @@ public class DefaultObjectEntryManagerImpl
 				continue;
 			}
 
-			if (Objects.equals(
-					objectField.getBusinessType(),
+			if (objectField.compareBusinessType(
 					ObjectFieldConstants.BUSINESS_TYPE_ATTACHMENT)) {
 
 				_processAttachment(
@@ -4641,7 +4707,7 @@ public class DefaultObjectEntryManagerImpl
 						objectRelationship.getObjectDefinitionId2()),
 					scopeKey),
 				objectRelationship.getObjectDefinitionId2());
-		com.liferay.object.model.ObjectEntry parentServiceBuilderObjectEntry =
+		com.liferay.object.model.ObjectEntry serviceBuilderParentObjectEntry =
 			_objectEntryService.getObjectEntry(
 				parentExternalReferenceCode,
 				getGroupId(
@@ -4653,7 +4719,7 @@ public class DefaultObjectEntryManagerImpl
 		return _updateRelatedObjectEntry(
 			dtoConverterContext, objectEntry,
 			serviceBuilderObjectEntry.getObjectEntryId(), objectRelationship,
-			parentServiceBuilderObjectEntry.getObjectEntryId(), partialUpdate);
+			serviceBuilderParentObjectEntry.getObjectEntryId(), partialUpdate);
 	}
 
 	private com.liferay.object.model.ObjectEntry _updateStatus(
@@ -4894,9 +4960,6 @@ public class DefaultObjectEntryManagerImpl
 
 	@Reference
 	private RoleLocalService _roleLocalService;
-
-	@Reference
-	private SearchRequestBuilderFactory _searchRequestBuilderFactory;
 
 	@Reference
 	private SharingConfigurationFactory _sharingConfigurationFactory;

@@ -53,6 +53,8 @@ function confirm_teardown {
 
 	echo "This will destroy the ${cluster_type} cluster and the Liferay platform."
 	echo ""
+	echo "The teardown deletes the data of every environment and overlay bucket, including backups. It stops before changing anything if any of them still has \"retainData\" or \"database.deletionProtection\" set to true."
+	echo ""
 
 	if ! is_confirmed "continue"
 	then
@@ -60,6 +62,13 @@ function confirm_teardown {
 
 		exit 1
 	fi
+}
+
+function get_cluster_name {
+	local cluster_terraform_stack="${1}"
+	local configuration_json_file="${2}"
+
+	echo "$(jq --raw-output '.deployment_name' "${configuration_json_file}")-${cluster_terraform_stack}"
 }
 
 function get_database_engine {
@@ -138,7 +147,7 @@ function set_up {
 
 	local cluster_name
 
-	cluster_name=$(run_terraform "${cloud}" "${cluster_terraform_stack}" output -raw cluster_name)
+	cluster_name=$(get_cluster_name "${cluster_terraform_stack}" "${configuration_json_file}")
 
 	_connect_to_cluster "${cluster_name}" "${cluster_terraform_stack}"
 
@@ -170,19 +179,29 @@ function tear_down {
 
 	_export_terraform_options "${configuration_json_file}"
 
+	if has_remote_tfstate "${configuration_json_file}" && ! has_tfstate_storage "${configuration_json_file}"
+	then
+		echo "The Terraform state storage does not exist. Skipping the Liferay platform and Kubernetes cluster teardown." >&2
+		echo "If the storage was deleted before they were destroyed, delete their cloud resources by hand." >&2
+
+		return
+	fi
+
 	local tfstate_prefix
 
 	tfstate_prefix=$(get_tfstate_prefix "${configuration_json_file}")
 
 	_init_terraform "${cloud}" "${cluster_terraform_stack}" "${tfstate_prefix}"
 
-	local cluster_name
+	local cluster_outputs_json
 
-	cluster_name=$(run_terraform "${cloud}" "${cluster_terraform_stack}" output -json | jq --raw-output '.cluster_name.value // empty')
+	cluster_outputs_json=$(run_terraform "${cloud}" "${cluster_terraform_stack}" output -json)
 
-	if [[ -n ${cluster_name} ]]
+	if jq --exit-status '.cluster_name' <<< "${cluster_outputs_json}" > /dev/null
 	then
-		_connect_to_cluster "${cluster_name}" "${cluster_terraform_stack}"
+		_connect_to_cluster "$(get_cluster_name "${cluster_terraform_stack}" "${configuration_json_file}")" "${cluster_terraform_stack}"
+
+		_check_teardown_ready
 
 		_uninstall_liferay_platform_base_config_chart
 
@@ -208,6 +227,48 @@ function tear_down {
 	run_terraform "${cloud}" "${cluster_terraform_stack}" destroy
 
 	echo "Kubernetes cluster teardown complete."
+}
+
+function _check_teardown_ready {
+	if [[ -z $(kubectl get customresourcedefinitions liferayinfrastructures.liferay.com --ignore-not-found --output name) ]]
+	then
+		return
+	fi
+
+	local objects_json
+
+	objects_json=$(
+		kubectl \
+			get \
+			liferayinfrastructures.liferay.com,liferayoverlays.liferay.com \
+			--all-namespaces \
+			--output json)
+
+	local kept_data_objects
+
+	kept_data_objects=$(jq --raw-output '.items[] | select(.spec.retainData != false or .spec.database.deletionProtection == true) | "\(.kind) \(.metadata.namespace)/\(.metadata.name)"' <<< "${objects_json}")
+
+	if [[ -n ${kept_data_objects} ]]
+	then
+		echo "The teardown stopped because these objects would keep or protect their data:" >&2
+		echo "${kept_data_objects}" >&2
+		echo "Set \"retainData\" and \"database.deletionProtection\" to false on each, sync, then run this script again." >&2
+
+		exit 1
+	fi
+
+	local unsynced_objects
+
+	unsynced_objects=$(jq --raw-output '.items[] | select(((.status.conditions // []) | map(select(.type == "Synced"))[0].observedGeneration // 0) < .metadata.generation) | "\(.kind) \(.metadata.namespace)/\(.metadata.name)"' <<< "${objects_json}")
+
+	if [[ -n ${unsynced_objects} ]]
+	then
+		echo "The teardown stopped because these objects have not applied their latest settings yet:" >&2
+		echo "${unsynced_objects}" >&2
+		echo "Wait for Crossplane to sync each, then run this script again." >&2
+
+		exit 1
+	fi
 }
 
 function _connect_to_cluster {
@@ -477,6 +538,8 @@ function _uninstall_liferay_platform_base_config_chart {
 		if [ $(date +%s) -ge ${timeout} ]
 		then
 			echo "Argo CD did not delete the Liferay platform root application within ${timeout_minutes} minutes." >&2
+			echo "The teardown stopped before destroying the Kubernetes cluster, so nothing was orphaned." >&2
+			echo "Resolve what blocks the deletion, then run this script again to resume." >&2
 
 			return 1
 		fi

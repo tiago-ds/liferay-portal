@@ -429,6 +429,7 @@ licensing:
         serviceAccountName: online-activation-service-account
         ttlSecondsAfterCompletion: 3600
         userAccess:
+            enabled: false
             roleName: online-activation-user-role
             serviceAccountName: online-activation-user-service-account
             tokenSecretName: online-activation-user-token
@@ -493,8 +494,6 @@ overlay:
         tag: "1.66"
     initScriptsVolumeName: liferay-init-scripts-default
     type: ""
-persistence:
-    defaultStorageClassName: ""
 podLabels: {}
 podSecurityContext: {}
 portalBundleDenyList: []

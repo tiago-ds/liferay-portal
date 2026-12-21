@@ -8,7 +8,7 @@ Reviews the branch diff against the rules in `pr-reviewer/rules`, which hold the
 
 ## Command
 
-Resolve the directory that holds the reviewer. A `liferay-portal-ee` checkout ships no `pr-reviewer` directory, so it uses the one in `LIFERAY_PR_REVIEWER_HOME` or in a sibling `liferay-portal` checkout, the same places `review.sh` reads the rules from:
+Resolve the directory that holds the reviewer. A `master-private` checkout of `liferay-portal-ee` ships no `pr-reviewer` directory, so it uses the one in `LIFERAY_PR_REVIEWER_HOME` or in a sibling `liferay-portal` checkout, the same places `review.sh` reads the rules from:
 
 ```bash
 REVIEWER_HOME="${REPO_ROOT}/pr-reviewer"
@@ -36,7 +36,7 @@ LOG_ERROR="${LOG_DIR}/review.log"
 (cd "${REPO_ROOT}" && "${REVIEWER_HOME}/review.sh" --json "${MERGE_BASE}..HEAD" > "${LOG}" 2> "${LOG_ERROR}")
 ```
 
-The exit status is the verdict. `0` with a nonempty `reviewed_files` list is a clean diff, so report **PASS** and quote how many files the list holds. `0` with an empty list means that every changed file was generated, frontend, or ignored, so report **NOT VERIFIED** and say that the reviewer had nothing to review. `2` means the reviewer could not run, most often because the `claude` CLI is not on the PATH, so report **NOT VERIFIED** and quote `${LOG_ERROR}`. `1` means violations, and the log holds one JSON object whose `violations` array has an entry for each violation, with `file`, `line`, `rule`, `message`, and `fix`. A group that returned no verdict is named in `${LOG_ERROR}` even then, and the run reports the violations the other groups found. When it is, report **NOT VERIFIED** in place of a **PASS** and quote it.
+The exit status is the verdict. `0` with a nonempty `reviewed_files` list is a clean diff, so report **PASS** and quote how many files the list holds. `0` with an empty list means that every changed file was generated, frontend, or ignored, so there was nothing to review: report **NOT APPLICABLE**. `2` means the reviewer could not run, most often because the `claude` CLI is not on the PATH, so report **NOT VERIFIED** and quote `${LOG_ERROR}`. `1` means violations, and the log holds one JSON object whose `violations` array has an entry for each violation, with `file`, `line`, `rule`, `message`, and `fix`. A group that returned no verdict is named in `${LOG_ERROR}` even then, and the run reports the violations the other groups found. When it is, report **NOT VERIFIED** in place of a **PASS** and quote it.
 
 Apply the fixes. For each violation, read the rule file `${REVIEWER_HOME}/rules/<rule>-*.md` and the code around the line, then make the change the `fix` describes. A `fix` that starts with `Verify:` is one the reviewer was not sure about, so confirm it against the rule and the surrounding code first, and leave the code alone when the rule does not apply. Skip a `fix` that SourceFormatter would revert; the reviewer marks those with `SourceFormatter is authoritative`. Never edit a file that carries an `@generated` marker.
 
@@ -46,7 +46,7 @@ When a fix changed a file under `workspaces/liferay-sample-workspace`, regenerat
 "${REPO_ROOT}/workspaces/refresh_other_workspaces.sh"
 ```
 
-The reviewer leaves out the copies the refresh writes, so it never flags them, and without the refresh each copy keeps the text the fix replaced and fails [Generated Workspace File](../workspaces/generated-file.md). Skip the refresh when the script does not exist, as in `liferay-portal-ee`.
+The reviewer leaves out the copies the refresh writes, so it never flags them, and without the refresh each copy keeps the text the fix replaced and fails [Generated Workspace File](../workspaces/generated-file.md). Skip the refresh when the script does not exist, as on `master-private`.
 
 When at least one fix was applied, commit as the **Autocommit** section says, then review once more. Review only the rule groups that reported a violation in the first review, over only the files the fix commit changed, since a full second review costs as much as the first and the rest of the diff has not changed since:
 

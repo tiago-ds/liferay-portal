@@ -7,17 +7,17 @@ package com.liferay.cdn.internal.manager;
 
 import com.liferay.cdn.cache.tag.CDNCacheTagBuilder;
 import com.liferay.cdn.cache.tag.contributor.CDNCacheTagsContributor;
+import com.liferay.cdn.cache.tag.provider.ClassedModelCDNCacheTagProvider;
 import com.liferay.cdn.configuration.CDNConfiguration;
-import com.liferay.cdn.info.item.provider.InfoItemCDNCacheTagProvider;
+import com.liferay.cdn.internal.cache.tag.provider.ClassedModelCDNCacheTagProviderRegistry;
 import com.liferay.cdn.internal.provider.CDNProviderRegistryImpl;
 import com.liferay.cdn.manager.CDNPurgeMode;
 import com.liferay.cdn.provider.CDNProvider;
+import com.liferay.cdn.provider.CDNPurgeResponse;
 import com.liferay.depot.model.DepotEntry;
 import com.liferay.depot.model.DepotEntryGroupRel;
 import com.liferay.depot.service.DepotEntryGroupRelLocalService;
 import com.liferay.depot.service.DepotEntryLocalService;
-import com.liferay.info.item.InfoItemServiceRegistry;
-import com.liferay.info.search.InfoSearchClassMapperRegistry;
 import com.liferay.osgi.service.tracker.collections.map.ServiceTrackerMap;
 import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.portal.configuration.module.configuration.ConfigurationProvider;
@@ -96,13 +96,10 @@ public class CDNPurgeManagerImplTest {
 			_cdnPurgeManagerImpl, "_depotEntryLocalService",
 			_depotEntryLocalService);
 		ReflectionTestUtil.setFieldValue(
+			_cdnPurgeManagerImpl, "_classedModelCDNCacheTagProviderRegistry",
+			_mockClassedModelCDNCacheTagProviderRegistry());
+		ReflectionTestUtil.setFieldValue(
 			_cdnPurgeManagerImpl, "_groupLocalService", _groupLocalService);
-		ReflectionTestUtil.setFieldValue(
-			_cdnPurgeManagerImpl, "_infoItemServiceRegistry",
-			_mockInfoItemServiceRegistry());
-		ReflectionTestUtil.setFieldValue(
-			_cdnPurgeManagerImpl, "_infoSearchClassMapperRegistry",
-			_mockInfoSearchClassMapperRegistry());
 		ReflectionTestUtil.setFieldValue(
 			_cdnPurgeManagerImpl, "_scheduledExecutorService",
 			_scheduledExecutorService);
@@ -153,7 +150,7 @@ public class CDNPurgeManagerImplTest {
 			_cdnProvider.purgeByCacheTags(
 				Mockito.any(), Mockito.eq(_COMPANY_ID), Mockito.eq(true))
 		).thenReturn(
-			200
+			new CDNPurgeResponse(0, 200)
 		);
 
 		long plid = RandomTestUtil.randomLong();
@@ -187,7 +184,7 @@ public class CDNPurgeManagerImplTest {
 			_cdnProvider.purgeByCacheTags(
 				Mockito.any(), Mockito.eq(_COMPANY_ID), Mockito.eq(true))
 		).thenReturn(
-			200
+			new CDNPurgeResponse(0, 200)
 		);
 
 		long groupId = RandomTestUtil.randomLong();
@@ -277,7 +274,7 @@ public class CDNPurgeManagerImplTest {
 			_cdnProvider.purgeByCacheTags(
 				Mockito.any(), Mockito.eq(_COMPANY_ID), Mockito.eq(true))
 		).thenReturn(
-			200
+			new CDNPurgeResponse(0, 200)
 		);
 
 		long depotGroupId = RandomTestUtil.randomLong();
@@ -376,45 +373,12 @@ public class CDNPurgeManagerImplTest {
 
 	@Test
 	@TestInfo("LPD-118900")
-	public void testPurgeAll() throws Exception {
-		Mockito.when(
-			_cdnProvider.purgeAll(_COMPANY_ID)
-		).thenReturn(
-			200
-		);
-
-		_cdnPurgeManagerImpl.purgeByCacheTags(
-			Arrays.asList(
-				RandomTestUtil.randomString(), RandomTestUtil.randomString()),
-			_COMPANY_ID);
-		_cdnPurgeManagerImpl.purgeAll(_COMPANY_ID);
-
-		_flushScheduledPurge(_COALESCE_WINDOW);
-		_flushScheduledPurge(_COALESCE_WINDOW);
-
-		Mockito.verify(
-			_cdnProvider
-		).purgeAll(
-			_COMPANY_ID
-		);
-
-		Mockito.verify(
-			_cdnProvider, Mockito.never()
-		).purgeByCacheTags(
-			Mockito.any(), Mockito.anyLong(), Mockito.anyBoolean()
-		);
-
-		Mockito.verifyNoInteractions(_scheduledExecutorService);
-	}
-
-	@Test
-	@TestInfo("LPD-118900")
 	public void testPurgeByCacheTags() throws Exception {
 		Mockito.when(
 			_cdnProvider.purgeByCacheTags(
 				Mockito.any(), Mockito.eq(_COMPANY_ID), Mockito.eq(true))
 		).thenReturn(
-			200
+			new CDNPurgeResponse(0, 200)
 		);
 
 		String cacheTag1 = RandomTestUtil.randomString();
@@ -465,13 +429,13 @@ public class CDNPurgeManagerImplTest {
 	}
 
 	@Test
-	@TestInfo("LPD-118900")
+	@TestInfo({"LPD-118900", "LPD-119586"})
 	public void testPurgeByCacheTagsWithFailure() throws Exception {
 		Mockito.when(
 			_cdnProvider.purgeByCacheTags(
 				Mockito.any(), Mockito.anyLong(), Mockito.anyBoolean())
 		).thenReturn(
-			503
+			new CDNPurgeResponse(0, 503)
 		);
 
 		String cacheTag1 = RandomTestUtil.randomString();
@@ -480,9 +444,9 @@ public class CDNPurgeManagerImplTest {
 			Arrays.asList(cacheTag1), _COMPANY_ID);
 
 		_flushScheduledPurge(_COALESCE_WINDOW);
-		_flushScheduledPurge(1000);
-		_flushScheduledPurge(2000);
-		_flushScheduledPurge(4000);
+		_flushScheduledPurge(1000, true);
+		_flushScheduledPurge(2000, true);
+		_flushScheduledPurge(4000, true);
 
 		Mockito.verify(
 			_cdnProvider, Mockito.times(4)
@@ -498,9 +462,9 @@ public class CDNPurgeManagerImplTest {
 		).thenThrow(
 			new IOException()
 		).thenReturn(
-			429
+			new CDNPurgeResponse(0, 429)
 		).thenReturn(
-			403
+			new CDNPurgeResponse(0, 403)
 		);
 
 		String cacheTag2 = RandomTestUtil.randomString();
@@ -509,8 +473,8 @@ public class CDNPurgeManagerImplTest {
 			Arrays.asList(cacheTag2), _COMPANY_ID);
 
 		_flushScheduledPurge(_COALESCE_WINDOW);
-		_flushScheduledPurge(1000);
-		_flushScheduledPurge(2000);
+		_flushScheduledPurge(1000, true);
+		_flushScheduledPurge(2000, true);
 
 		Mockito.verify(
 			_cdnProvider, Mockito.times(3)
@@ -524,7 +488,7 @@ public class CDNPurgeManagerImplTest {
 			_cdnProvider.purgeByCacheTags(
 				Mockito.any(), Mockito.anyLong(), Mockito.anyBoolean())
 		).thenReturn(
-			503
+			new CDNPurgeResponse(0, 503)
 		);
 
 		String cacheTag3 = RandomTestUtil.randomString();
@@ -540,7 +504,7 @@ public class CDNPurgeManagerImplTest {
 			RandomTestUtil.randomString()
 		);
 
-		_flushScheduledPurge(1000);
+		_flushScheduledPurge(1000, true);
 
 		Mockito.verify(
 			_cdnProvider
@@ -549,13 +513,42 @@ public class CDNPurgeManagerImplTest {
 		);
 
 		Mockito.verifyNoInteractions(_scheduledExecutorService);
+
+		Mockito.when(
+			_cdnProvider.getKey()
+		).thenReturn(
+			_PROVIDER_KEY
+		);
+
+		long retryAfterMillis = RandomTestUtil.randomInt(1, 60) * 1000L;
+
+		Mockito.when(
+			_cdnProvider.purgeByCacheTags(
+				Mockito.any(), Mockito.anyLong(), Mockito.anyBoolean())
+		).thenReturn(
+			new CDNPurgeResponse(retryAfterMillis, 503)
+		);
+
+		String cacheTag4 = RandomTestUtil.randomString();
+
+		_cdnPurgeManagerImpl.purgeByCacheTags(
+			Arrays.asList(cacheTag4), _COMPANY_ID);
+
+		_flushScheduledPurge(_COALESCE_WINDOW);
+		_flushScheduledPurge(retryAfterMillis, true);
+
+		Mockito.verify(
+			_cdnProvider, Mockito.times(2)
+		).purgeByCacheTags(
+			Arrays.asList(cacheTag4), _COMPANY_ID, true
+		);
 	}
 
 	@FeatureFlag(enable = false, value = "LPD-107638")
 	@Test
 	@TestInfo("LPD-118900")
 	public void testPurgeByCacheTagsWithFeatureFlagDisabled() {
-		_cdnPurgeManagerImpl.purgeAll(_COMPANY_ID);
+		_cdnPurgeManagerImpl.purge(_COMPANY_ID);
 		_cdnPurgeManagerImpl.purgeByCacheTags(
 			Arrays.asList(
 				RandomTestUtil.randomString(), RandomTestUtil.randomString()),
@@ -571,7 +564,7 @@ public class CDNPurgeManagerImplTest {
 			_cdnProvider.purgeByCacheTags(
 				Mockito.any(), Mockito.eq(_COMPANY_ID), Mockito.eq(true))
 		).thenReturn(
-			200
+			new CDNPurgeResponse(0, 200)
 		);
 
 		String cacheTag1 = RandomTestUtil.randomString();
@@ -633,6 +626,39 @@ public class CDNPurgeManagerImplTest {
 			_cdnProvider
 		).purgeByCacheTags(
 			Arrays.asList(cacheTag3, cacheTag4), _COMPANY_ID, true
+		);
+
+		Mockito.verifyNoInteractions(_scheduledExecutorService);
+	}
+
+	@Test
+	@TestInfo("LPD-118900")
+	public void testPurgeByCacheTagsWithOverlappingPurge() throws Exception {
+		Mockito.when(
+			_cdnProvider.purge(_COMPANY_ID)
+		).thenReturn(
+			new CDNPurgeResponse(0, 200)
+		);
+
+		_cdnPurgeManagerImpl.purgeByCacheTags(
+			Arrays.asList(
+				RandomTestUtil.randomString(), RandomTestUtil.randomString()),
+			_COMPANY_ID);
+		_cdnPurgeManagerImpl.purge(_COMPANY_ID);
+
+		_flushScheduledPurge(_COALESCE_WINDOW);
+		_flushScheduledPurge(_COALESCE_WINDOW);
+
+		Mockito.verify(
+			_cdnProvider
+		).purge(
+			_COMPANY_ID
+		);
+
+		Mockito.verify(
+			_cdnProvider, Mockito.never()
+		).purgeByCacheTags(
+			Mockito.any(), Mockito.anyLong(), Mockito.anyBoolean()
 		);
 
 		Mockito.verifyNoInteractions(_scheduledExecutorService);
@@ -754,7 +780,7 @@ public class CDNPurgeManagerImplTest {
 			_cdnProvider.purgeByCacheTags(
 				Mockito.any(), Mockito.eq(_COMPANY_ID), Mockito.anyBoolean())
 		).thenReturn(
-			200
+			new CDNPurgeResponse(0, 200)
 		);
 
 		long groupId = RandomTestUtil.randomLong();
@@ -810,7 +836,7 @@ public class CDNPurgeManagerImplTest {
 			_cdnProvider.purgeByCacheTags(
 				Mockito.any(), Mockito.eq(_COMPANY_ID), Mockito.eq(false))
 		).thenReturn(
-			200
+			new CDNPurgeResponse(0, 200)
 		);
 
 		long plid = RandomTestUtil.randomLong();
@@ -858,19 +884,31 @@ public class CDNPurgeManagerImplTest {
 	}
 
 	private void _flushScheduledPurge(long delay) {
-		ArgumentCaptor<Runnable> argumentCaptor = ArgumentCaptor.forClass(
-			Runnable.class);
+		_flushScheduledPurge(delay, false);
+	}
+
+	private void _flushScheduledPurge(long delay, boolean jittered) {
+		ArgumentCaptor<Long> delayArgumentCaptor = ArgumentCaptor.forClass(
+			Long.class);
+		ArgumentCaptor<Runnable> runnableArgumentCaptor =
+			ArgumentCaptor.forClass(Runnable.class);
 
 		Mockito.verify(
 			_scheduledExecutorService
 		).schedule(
-			argumentCaptor.capture(), Mockito.eq(delay),
+			runnableArgumentCaptor.capture(), delayArgumentCaptor.capture(),
 			Mockito.eq(TimeUnit.MILLISECONDS)
 		);
 
+		long actualDelay = delayArgumentCaptor.getValue();
+
+		long maxDelay = jittered ? delay + (delay / 2) : delay;
+
+		Assert.assertTrue((actualDelay >= delay) && (actualDelay <= maxDelay));
+
 		Mockito.clearInvocations(_scheduledExecutorService);
 
-		Runnable runnable = argumentCaptor.getValue();
+		Runnable runnable = runnableArgumentCaptor.getValue();
 
 		runnable.run();
 	}
@@ -931,6 +969,23 @@ public class CDNPurgeManagerImplTest {
 		return baseModel;
 	}
 
+	private ClassedModelCDNCacheTagProviderRegistry
+		_mockClassedModelCDNCacheTagProviderRegistry() {
+
+		ClassedModelCDNCacheTagProviderRegistry
+			classedModelCDNCacheTagProviderRegistry = Mockito.mock(
+				ClassedModelCDNCacheTagProviderRegistry.class);
+
+		Mockito.when(
+			classedModelCDNCacheTagProviderRegistry.
+				getClassedModelCDNCacheTagProvider(Layout.class.getName())
+		).thenAnswer(
+			invocation -> (ClassedModelCDNCacheTagProvider)() -> "layout"
+		);
+
+		return classedModelCDNCacheTagProviderRegistry;
+	}
+
 	private DepotEntryGroupRel _mockDepotEntryGroupRel() {
 		DepotEntryGroupRel depotEntryGroupRel = Mockito.mock(
 			DepotEntryGroupRel.class);
@@ -942,34 +997,6 @@ public class CDNPurgeManagerImplTest {
 		);
 
 		return depotEntryGroupRel;
-	}
-
-	private InfoItemServiceRegistry _mockInfoItemServiceRegistry() {
-		InfoItemServiceRegistry infoItemServiceRegistry = Mockito.mock(
-			InfoItemServiceRegistry.class);
-
-		Mockito.when(
-			infoItemServiceRegistry.getFirstInfoItemService(
-				Mockito.eq(InfoItemCDNCacheTagProvider.class),
-				Mockito.eq(Layout.class.getName()))
-		).thenAnswer(
-			invocation -> (InfoItemCDNCacheTagProvider<?>)() -> "layout"
-		);
-
-		return infoItemServiceRegistry;
-	}
-
-	private InfoSearchClassMapperRegistry _mockInfoSearchClassMapperRegistry() {
-		InfoSearchClassMapperRegistry infoSearchClassMapperRegistry =
-			Mockito.mock(InfoSearchClassMapperRegistry.class);
-
-		Mockito.when(
-			infoSearchClassMapperRegistry.getClassName(Mockito.anyString())
-		).thenAnswer(
-			invocation -> invocation.getArgument(0)
-		);
-
-		return infoSearchClassMapperRegistry;
 	}
 
 	private void _setUpCDNConfiguration() throws Exception {

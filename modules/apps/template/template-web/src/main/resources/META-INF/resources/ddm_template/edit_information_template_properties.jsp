@@ -21,7 +21,7 @@ DDMTemplate ddmTemplate = editDDMTemplateDisplayContext.getDDMTemplate();
 	</p>
 
 	<p class="small">
-		<%= editDDMTemplateDisplayContext.getTemplateTypeLabel() %>
+		<%= HtmlUtil.escape(editDDMTemplateDisplayContext.getTemplateTypeLabel()) %>
 	</p>
 
 	<c:if test="<%= Validator.isNotNull(editDDMTemplateDisplayContext.getTemplateSubtypeLabel()) %>">
@@ -30,12 +30,12 @@ DDMTemplate ddmTemplate = editDDMTemplateDisplayContext.getDDMTemplate();
 		</p>
 
 		<p class="small">
-			<%= editDDMTemplateDisplayContext.getTemplateSubtypeLabel() %>
+			<%= HtmlUtil.escape(editDDMTemplateDisplayContext.getTemplateSubtypeLabel()) %>
 		</p>
 	</c:if>
 
 	<c:if test="<%= (ddmTemplate == null) && !editDDMTemplateDisplayContext.autogenerateTemplateKey() %>">
-		<aui:input name="templateKey" />
+		<aui:input maxlength='<%= ModelHintsUtil.getMaxLength(DDMTemplate.class.getName(), "templateKey") %>' name="templateKey" type="text" />
 	</c:if>
 
 	<c:if test="<%= ddmTemplate != null %>">

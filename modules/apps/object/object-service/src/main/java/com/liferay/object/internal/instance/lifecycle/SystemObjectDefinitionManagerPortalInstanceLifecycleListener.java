@@ -304,7 +304,9 @@ public class SystemObjectDefinitionManagerPortalInstanceLifecycleListener
 			_bundleContext.registerService(
 				InfoItemObjectProvider.class,
 				new SystemObjectEntryInfoItemObjectProvider(
-					_dtoConverterRegistry, systemObjectDefinitionManager),
+					_dtoConverterRegistry,
+					objectDefinition.getObjectDefinitionId(),
+					systemObjectDefinitionManager),
 				HashMapDictionaryBuilder.<String, Object>put(
 					Constants.SERVICE_RANKING, 100
 				).put(
@@ -326,7 +328,7 @@ public class SystemObjectDefinitionManagerPortalInstanceLifecycleListener
 					_itemSelectorViewDescriptorRenderer, objectDefinition,
 					_objectDefinitionLocalService, _objectFieldLocalService,
 					_objectRelatedModelsProviderRegistry, _portal,
-					_systemObjectDefinitionManagerRegistry, _userLocalService),
+					_systemObjectDefinitionManagerRegistry),
 				HashMapDictionaryBuilder.<String, Object>put(
 					"item.selector.view.order", 500
 				).build());

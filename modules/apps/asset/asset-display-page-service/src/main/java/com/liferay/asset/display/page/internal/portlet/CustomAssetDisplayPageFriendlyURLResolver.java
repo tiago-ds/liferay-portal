@@ -13,6 +13,8 @@ import com.liferay.info.item.InfoItemIdentifier;
 import com.liferay.info.item.InfoItemReference;
 import com.liferay.layout.display.page.LayoutDisplayPageObjectProvider;
 import com.liferay.layout.display.page.LayoutDisplayPageProvider;
+import com.liferay.layout.page.template.model.LayoutPageTemplateEntry;
+import com.liferay.layout.page.template.service.LayoutPageTemplateEntryLocalService;
 import com.liferay.petra.string.CharPool;
 import com.liferay.petra.string.StringPool;
 import com.liferay.petra.string.StringUtil;
@@ -31,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Reference;
 
 /**
  * @author Víctor Galán
@@ -140,10 +143,14 @@ public class CustomAssetDisplayPageFriendlyURLResolver
 	}
 
 	private Layout _fetchLayoutByFriendlyURL(long groupId, String friendlyURL) {
+		if (DesignLibraryUtil.isDesignLibraryScope(groupId)) {
+			return null;
+		}
+
 		Layout layout = layoutLocalService.fetchLayoutByFriendlyURL(
 			groupId, false, friendlyURL);
 
-		if (layout != null) {
+		if ((layout != null) && _isLayoutPageTemplateEntryApproved(layout)) {
 			return layout;
 		}
 
@@ -154,7 +161,9 @@ public class CustomAssetDisplayPageFriendlyURLResolver
 			layout = layoutLocalService.fetchLayoutByFriendlyURL(
 				connectedGroupId, false, friendlyURL);
 
-			if (layout != null) {
+			if ((layout != null) &&
+				_isLayoutPageTemplateEntryApproved(layout)) {
+
 				return layout;
 			}
 		}
@@ -172,11 +181,28 @@ public class CustomAssetDisplayPageFriendlyURLResolver
 
 		String classNameId = parts.get(parts.size() - 2);
 		String identifier = parts.getLast();
-		String friendlyURL = ListUtil.toString(
-			ListUtil.subList(parts, 0, parts.size() - 2), StringPool.BLANK,
-			StringPool.SLASH);
+		String friendlyURL = StringUtil.merge(
+			ListUtil.subList(parts, 0, parts.size() - 2), StringPool.SLASH);
 
 		return new String[] {friendlyURL, classNameId, identifier};
 	}
+
+	private boolean _isLayoutPageTemplateEntryApproved(Layout layout) {
+		LayoutPageTemplateEntry layoutPageTemplateEntry =
+			_layoutPageTemplateEntryLocalService.
+				fetchLayoutPageTemplateEntryByPlid(layout.getPlid());
+
+		if ((layoutPageTemplateEntry == null) ||
+			layoutPageTemplateEntry.isApproved()) {
+
+			return true;
+		}
+
+		return false;
+	}
+
+	@Reference
+	private LayoutPageTemplateEntryLocalService
+		_layoutPageTemplateEntryLocalService;
 
 }

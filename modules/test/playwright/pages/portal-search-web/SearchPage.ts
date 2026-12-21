@@ -25,8 +25,8 @@ export class SearchPage {
 	readonly searchResultsPaginationBar: Locator;
 	readonly searchResultsPaginationDescription: Locator;
 	readonly searchResultsPaginationItemsPerPageToggle: Locator;
-	readonly searchResultsPaginationItemsPerPageDropdown: Locator;
 	readonly searchResultsTotalLabel: Locator;
+	readonly siteFacetTerms: Locator;
 
 	constructor(page: Page) {
 		this.page = page;
@@ -75,13 +75,13 @@ export class SearchPage {
 		);
 		this.searchResultsPaginationItemsPerPageToggle =
 			this.searchResults.locator('.pagination-items-per-page button');
-		this.searchResultsPaginationItemsPerPageDropdown =
-			this.searchResults.locator(
-				'.pagination-items-per-page .dropdown-menu'
-			);
 		this.searchResultsTotalLabel = this.searchResults.locator(
 			'.search-total-label'
 		);
+
+		// Search Facet Elements
+
+		this.siteFacetTerms = page.locator('.portlet-site-facet .term-name');
 	}
 
 	async addPortlet(portletName: string, category: string) {
@@ -262,11 +262,10 @@ export class SearchPage {
 	async selectPaginationItemsPerPage(delta: number, index: number = 0) {
 		await clickAndExpectToBeVisible({
 			autoClick: true,
-			target: this.searchResultsPaginationItemsPerPageDropdown
-				.nth(index)
-				.getByRole('option', {
-					name: new RegExp(`${delta}`),
-				}),
+			target: this.page.getByRole('option', {
+				name: new RegExp(`^${delta}\\s`),
+			}),
+			timeout: 2000,
 			trigger: this.searchResultsPaginationItemsPerPageToggle.nth(index),
 		});
 

@@ -59,6 +59,7 @@ import com.liferay.portal.kernel.search.Sort;
 import com.liferay.portal.kernel.security.auth.Authenticator;
 import com.liferay.portal.kernel.security.auth.CompanyThreadLocal;
 import com.liferay.portal.kernel.security.auth.PrincipalThreadLocal;
+import com.liferay.portal.kernel.security.fips.FIPSModeValidator;
 import com.liferay.portal.kernel.security.permission.PermissionChecker;
 import com.liferay.portal.kernel.security.permission.PermissionCheckerFactoryUtil;
 import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
@@ -89,6 +90,7 @@ import com.liferay.portal.kernel.test.randomizerbumpers.UniqueStringRandomizerBu
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DataGuard;
 import com.liferay.portal.kernel.test.util.CompanyTestUtil;
+import com.liferay.portal.kernel.test.util.FIPSModeTestUtil;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
 import com.liferay.portal.kernel.test.util.OrganizationTestUtil;
 import com.liferay.portal.kernel.test.util.PropsValuesTestUtil;
@@ -102,6 +104,8 @@ import com.liferay.portal.kernel.transaction.Propagation;
 import com.liferay.portal.kernel.transaction.TransactionConfig;
 import com.liferay.portal.kernel.transaction.TransactionInvokerUtil;
 import com.liferay.portal.kernel.util.ArrayUtil;
+import com.liferay.portal.kernel.util.Base64;
+import com.liferay.portal.kernel.util.BatchProcessor;
 import com.liferay.portal.kernel.util.Constants;
 import com.liferay.portal.kernel.util.DateUtil;
 import com.liferay.portal.kernel.util.DigesterUtil;
@@ -116,6 +120,7 @@ import com.liferay.portal.kernel.util.OrderByComparator;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.PortletKeys;
 import com.liferay.portal.kernel.util.PropsKeys;
+import com.liferay.portal.kernel.util.PropsValues;
 import com.liferay.portal.kernel.util.ProxyUtil;
 import com.liferay.portal.kernel.util.Validator;
 import com.liferay.portal.kernel.util.comparator.UserLastLoginDateComparator;
@@ -142,6 +147,10 @@ import java.awt.image.BufferedImage;
 
 import java.io.Serializable;
 
+import java.nio.charset.StandardCharsets;
+
+import java.security.MessageDigest;
+
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
@@ -150,6 +159,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -566,6 +576,18 @@ public class UserLocalServiceTest {
 	public void testAuthenticateByEmailAddressWithOutdatedPasswordsEncryptionAlgorithm()
 		throws Exception {
 
+		try (SafeCloseable safeCloseable =
+				_updateDefaultPasswordPolicyWithSafeCloseable(
+					passwordPolicy -> passwordPolicy.setChangeable(false))) {
+
+			_testAuthenticateByEmailAddressWithLegacyHashInFIPSMode(0, "MD5");
+		}
+
+		_testAuthenticateByEmailAddressWithLegacyHashInFIPSMode(1, "BCRYPT/10");
+		_testAuthenticateByEmailAddressWithLegacyHashInFIPSMode(1, "MD5");
+		_testAuthenticateByEmailAddressWithLegacyHashInFIPSMode(1, "NONE");
+		_testAuthenticateByEmailAddressWithLegacyHashInFIPSMode(1, "SSHA");
+		_testAuthenticateByEmailAddressWithMACInFIPSMode();
 		_testAuthenticateByEmailAddressWithOutdatedPasswordsEncryptionAlgorithm(
 			"BCRYPT/15", "BCRYPT/10");
 		_testAuthenticateByEmailAddressWithOutdatedPasswordsEncryptionAlgorithm(
@@ -573,11 +595,11 @@ public class UserLocalServiceTest {
 		_testAuthenticateByEmailAddressWithOutdatedPasswordsEncryptionAlgorithm(
 			"SHA-384", "PBKDF2WITHHMACSHA1/160/1300000");
 		_testAuthenticateByEmailAddressWithOutdatedPasswordsEncryptionAlgorithmInFIPSMode(
-			false, "PBKDF2WITHHMACSHA256/256/1300000",
-			RandomTestUtil.randomString(14));
-		_testAuthenticateByEmailAddressWithOutdatedPasswordsEncryptionAlgorithmInFIPSMode(
-			true, "PBKDF2WITHHMACSHA1/160/1300000",
+			Authenticator.FAILURE, 0, "PBKDF2WITHHMACSHA1/160/1300000",
 			RandomTestUtil.randomString(13));
+		_testAuthenticateByEmailAddressWithOutdatedPasswordsEncryptionAlgorithmInFIPSMode(
+			Authenticator.SUCCESS, 1, "PBKDF2WITHHMACSHA256/256/1300000",
+			RandomTestUtil.randomString(14));
 	}
 
 	@Test
@@ -636,7 +658,16 @@ public class UserLocalServiceTest {
 		Assert.assertEquals(
 			user.getUserId(),
 			_authenticateForDigest(
-				DigesterUtil.MD5, method, nonce, password, uriString, user));
+				DigesterUtil.MD5, user.getCompanyId(), method, nonce, password,
+				uriString, user));
+
+		_company = CompanyTestUtil.addCompany();
+
+		Assert.assertEquals(
+			0,
+			_authenticateForDigest(
+				DigesterUtil.MD5, _company.getCompanyId(), method, nonce,
+				password, uriString, user));
 
 		try (SafeCloseable safeCloseable =
 				PropsValuesTestUtil.swapWithSafeCloseable(
@@ -645,13 +676,13 @@ public class UserLocalServiceTest {
 			Assert.assertEquals(
 				0,
 				_authenticateForDigest(
-					DigesterUtil.MD5, method, nonce, password, uriString,
-					user));
+					DigesterUtil.MD5, user.getCompanyId(), method, nonce,
+					password, uriString, user));
 			Assert.assertEquals(
 				user.getUserId(),
 				_authenticateForDigest(
-					DigesterUtil.SHA_256, method, nonce, password, uriString,
-					user));
+					DigesterUtil.SHA_256, user.getCompanyId(), method, nonce,
+					password, uriString, user));
 		}
 	}
 
@@ -2041,6 +2072,7 @@ public class UserLocalServiceTest {
 	@Test
 	public void testUpdateLastLogin() throws Throwable {
 		_testUpdateLastLogin(UserTestUtil.addUser());
+		_testUpdateLastLoginInsideRolledBackTransaction();
 
 		_company = CompanyTestUtil.addCompany();
 
@@ -2067,7 +2099,7 @@ public class UserLocalServiceTest {
 	}
 
 	@Test
-	public void testUpdateLastLoginKeepsUserGroupIds() throws Throwable {
+	public void testUpdateLastLoginKeepsUserGroupIds() throws Exception {
 		User user = UserTestUtil.addUser();
 
 		user.setLoginDate(new Date());
@@ -2272,6 +2304,38 @@ public class UserLocalServiceTest {
 			encryptedPassword = user.getPassword();
 
 			Assert.assertTrue(encryptedPassword.startsWith("{MD5}"));
+		}
+
+		try (SafeCloseable safeCloseable =
+				_updateDefaultPasswordPolicyWithSafeCloseable(
+					passwordPolicy -> {
+						passwordPolicy.setHistory(true);
+						passwordPolicy.setHistoryCount(3);
+					})) {
+
+			User user = UserTestUtil.addUser();
+
+			ServiceContextThreadLocal.pushServiceContext(
+				ServiceContextTestUtil.getServiceContext(
+					user.getGroupId(), user.getUserId()));
+
+			user = _updatePassword("BCRYPT/10", user);
+			user = _updatePassword("UFC-CRYPT", user);
+
+			try (SafeCloseable safeCloseable1 =
+					PropsValuesTestUtil.swapWithSafeCloseable(
+						"FIPS_ENABLED", true)) {
+
+				user = _updatePassword(
+					"PBKDF2WITHHMACSHA256/256/1300000", user);
+
+				Assert.assertFalse(
+					FIPSModeValidator.isNotAllowedEncryptedPassword(
+						user.getPassword()));
+			}
+		}
+		finally {
+			ServiceContextThreadLocal.popServiceContext();
 		}
 	}
 
@@ -2773,8 +2837,8 @@ public class UserLocalServiceTest {
 	}
 
 	private long _authenticateForDigest(
-			String algorithm, String method, String nonce, String password,
-			String uriString, User user)
+			String algorithm, long companyId, String method, String nonce,
+			String password, String uriString, User user)
 		throws Exception {
 
 		user = _userLocalService.getUser(user.getUserId());
@@ -2790,9 +2854,32 @@ public class UserLocalServiceTest {
 		String ha2 = DigesterUtil.digestHex(algorithm, method, uriString);
 
 		return _userLocalService.authenticateForDigest(
-			user.getCompanyId(), String.valueOf(user.getUserId()),
-			Portal.PORTAL_REALM, nonce, method, uriString,
+			companyId, String.valueOf(user.getUserId()), Portal.PORTAL_REALM,
+			nonce, method, uriString,
 			DigesterUtil.digestHex(algorithm, ha1, nonce, ha2));
+	}
+
+	private List<JSONObject> _getAuditLogJSONObjects(
+			String eventType, User user)
+		throws Exception {
+
+		String userId = String.valueOf(user.getUserId());
+
+		return ListUtil.filter(
+			FIPSModeTestUtil.getAuditLogJSONObjects(),
+			jsonObject -> {
+				if (!Objects.equals(
+						jsonObject.getString("event-type"), eventType)) {
+
+					return false;
+				}
+
+				JSONObject fieldsJSONObject = jsonObject.getJSONObject(
+					"fields");
+
+				return Objects.equals(
+					fieldsJSONObject.getString("user-id"), userId);
+			});
 	}
 
 	private String _getUpdatePasswordURL(String content) {
@@ -2804,6 +2891,17 @@ public class UserLocalServiceTest {
 		}
 
 		return matcher.group();
+	}
+
+	private UserLocalServiceImpl _getUserLocalServiceImpl() {
+		AopInvocationHandler aopInvocationHandler =
+			ProxyUtil.fetchInvocationHandler(
+				_userLocalService, AopInvocationHandler.class);
+
+		ServiceWrapper<UserLocalService> serviceWrapper =
+			(ServiceWrapper<UserLocalService>)aopInvocationHandler.getTarget();
+
+		return (UserLocalServiceImpl)serviceWrapper.getWrappedService();
 	}
 
 	private Map<String, Serializable> _getWorkflowContext(User user)
@@ -2843,6 +2941,142 @@ public class UserLocalServiceTest {
 			TransformUtil.transform(
 				hits.toList(),
 				document -> GetterUtil.getLong(document.get(Field.USER_ID))));
+	}
+
+	private void _testAuthenticateByEmailAddressWithLegacyHashInFIPSMode(
+			int expectedMailMessagesCount, String passwordsEncryptionAlgorithm)
+		throws Exception {
+
+		String password = RandomTestUtil.randomString(14);
+		User user = UserTestUtil.addUser();
+
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PasswordEncryptorUtil.class,
+					"_PASSWORDS_ENCRYPTION_ALGORITHM",
+					passwordsEncryptionAlgorithm)) {
+
+			user = _userLocalService.updatePassword(
+				user.getUserId(), password, password, false, true);
+		}
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext();
+
+		serviceContext.setPathMain(_portal.getPathMain());
+		serviceContext.setPortalURL(RandomTestUtil.randomString());
+
+		ServiceContextThreadLocal.pushServiceContext(serviceContext);
+
+		try (SafeCloseable safeCloseable =
+				PropsValuesTestUtil.swapWithSafeCloseable(
+					"FIPS_ENABLED", true)) {
+
+			int initialInboxSize = MailServiceTestUtil.getInboxSize();
+
+			Assert.assertEquals(
+				Authenticator.FAILURE,
+				_userLocalService.authenticateByEmailAddress(
+					user.getCompanyId(), user.getDisplayEmailAddress(),
+					password, null, null, null));
+			Assert.assertEquals(
+				initialInboxSize + expectedMailMessagesCount,
+				MailServiceTestUtil.getInboxSize());
+			Assert.assertEquals(
+				Authenticator.FAILURE,
+				_userLocalService.authenticateByEmailAddress(
+					user.getCompanyId(), user.getDisplayEmailAddress(),
+					password, null, null, null));
+			Assert.assertEquals(
+				initialInboxSize + expectedMailMessagesCount,
+				MailServiceTestUtil.getInboxSize());
+
+			List<JSONObject> jsonObjects = _getAuditLogJSONObjects(
+				"password-reset-notification", user);
+
+			Assert.assertEquals(
+				jsonObjects.toString(), expectedMailMessagesCount,
+				jsonObjects.size());
+
+			String encryptedPassword = user.getPassword();
+
+			user = _userLocalService.getUser(user.getUserId());
+
+			Assert.assertEquals(encryptedPassword, user.getPassword());
+		}
+		finally {
+			ServiceContextThreadLocal.popServiceContext();
+		}
+	}
+
+	private void _testAuthenticateByEmailAddressWithMACInFIPSMode()
+		throws Exception {
+
+		User user = UserTestUtil.addUser();
+
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PasswordEncryptorUtil.class,
+					"_PASSWORDS_ENCRYPTION_ALGORITHM", "MD5")) {
+
+			String password = RandomTestUtil.randomString(14);
+
+			user = _userLocalService.updatePassword(
+				user.getUserId(), password, password, false, true);
+		}
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext();
+
+		serviceContext.setPathMain(_portal.getPathMain());
+		serviceContext.setPortalURL(RandomTestUtil.randomString());
+
+		ServiceContextThreadLocal.pushServiceContext(serviceContext);
+
+		String sharedKey = RandomTestUtil.randomString();
+
+		try (SafeCloseable safeCloseable1 =
+				PropsValuesTestUtil.swapWithSafeCloseable(
+					"AUTH_MAC_ALGORITHM", "SHA-256", false);
+			SafeCloseable safeCloseable2 =
+				PropsValuesTestUtil.swapWithSafeCloseable(
+					"AUTH_MAC_ALLOW", true, false);
+			SafeCloseable safeCloseable3 =
+				PropsValuesTestUtil.swapWithSafeCloseable(
+					"AUTH_MAC_SHARED_KEY", sharedKey, false);
+			SafeCloseable safeCloseable4 =
+				PropsValuesTestUtil.swapWithSafeCloseable(
+					"FIPS_ENABLED", true)) {
+
+			int initialInboxSize = MailServiceTestUtil.getInboxSize();
+
+			MessageDigest messageDigest = MessageDigest.getInstance("SHA-256");
+
+			String emailAddress = user.getEmailAddress();
+
+			messageDigest.update(emailAddress.getBytes(StandardCharsets.UTF_8));
+
+			Assert.assertEquals(
+				Authenticator.SUCCESS,
+				_userLocalService.authenticateByEmailAddress(
+					user.getCompanyId(), emailAddress,
+					Base64.encode(
+						messageDigest.digest(
+							sharedKey.getBytes(StandardCharsets.UTF_8))),
+					null, null, null));
+
+			Assert.assertEquals(
+				initialInboxSize, MailServiceTestUtil.getInboxSize());
+
+			String encryptedPassword = user.getPassword();
+
+			user = _userLocalService.getUser(user.getUserId());
+
+			Assert.assertEquals(encryptedPassword, user.getPassword());
+		}
+		finally {
+			ServiceContextThreadLocal.popServiceContext();
+		}
 	}
 
 	private void
@@ -2921,7 +3155,7 @@ public class UserLocalServiceTest {
 
 	private void
 			_testAuthenticateByEmailAddressWithOutdatedPasswordsEncryptionAlgorithmInFIPSMode(
-				boolean expectedPasswordReset,
+				int expectedAuthResult, int expectedFIPSAuditEventsCount,
 				String expectedPasswordsEncryptionAlgorithm, String password)
 		throws Exception {
 
@@ -2954,7 +3188,7 @@ public class UserLocalServiceTest {
 					passwordsEncryptionAlgorithm)) {
 
 			Assert.assertEquals(
-				Authenticator.SUCCESS,
+				expectedAuthResult,
 				_userLocalService.authenticateByEmailAddress(
 					user.getCompanyId(), user.getDisplayEmailAddress(),
 					password, null, null, null));
@@ -2965,7 +3199,26 @@ public class UserLocalServiceTest {
 				expectedPasswordsEncryptionAlgorithm,
 				PasswordEncryptorUtil.getEncryptedPasswordAlgorithmSettings(
 					user.getPassword()));
-			Assert.assertEquals(expectedPasswordReset, user.isPasswordReset());
+			Assert.assertFalse(user.isPasswordReset());
+
+			List<JSONObject> jsonObjects = _getAuditLogJSONObjects(
+				"password-rehash", user);
+
+			for (JSONObject jsonObject : jsonObjects) {
+				JSONObject fieldsJSONObject = jsonObject.getJSONObject(
+					"fields");
+
+				Assert.assertEquals(
+					"PBKDF2WITHHMACSHA1/160/1300000",
+					fieldsJSONObject.getString("from-algorithm"));
+				Assert.assertEquals(
+					passwordsEncryptionAlgorithm,
+					fieldsJSONObject.getString("to-algorithm"));
+			}
+
+			Assert.assertEquals(
+				jsonObjects.toString(), expectedFIPSAuditEventsCount,
+				jsonObjects.size());
 		}
 	}
 
@@ -3200,7 +3453,7 @@ public class UserLocalServiceTest {
 		Assert.assertEquals(usersCount1 + 1, usersCount2);
 	}
 
-	private void _testUpdateLastLogin(User user) throws Throwable {
+	private void _testUpdateLastLogin(User user) throws Exception {
 		user.setLoginDate(new Date());
 		user.setLastLoginDate(new Date());
 
@@ -3219,6 +3472,48 @@ public class UserLocalServiceTest {
 			Assert.assertEquals(
 				user.getLastLoginDate(), updatedUser.getLastLoginDate());
 		}
+	}
+
+	private void _testUpdateLastLoginInsideRolledBackTransaction()
+		throws Throwable {
+
+		User user = _userLocalService.updateLastLogin(
+			UserTestUtil.addUser(), RandomTestUtil.randomString());
+
+		BatchProcessor<User> batchProcessor = ReflectionTestUtil.getFieldValue(
+			_getUserLocalServiceImpl(), "_batchProcessor");
+
+		batchProcessor.configure(0, 1);
+
+		String loginIP = RandomTestUtil.randomString();
+		String message = RandomTestUtil.randomString();
+
+		try {
+			TransactionInvokerUtil.invoke(
+				TransactionConfig.Factory.create(
+					Propagation.REQUIRED, new Class<?>[] {Exception.class}),
+				() -> {
+					_userLocalService.updateLastLogin(user, loginIP);
+
+					throw new Exception(message);
+				});
+
+			Assert.fail();
+		}
+		catch (Exception exception) {
+			Assert.assertEquals(message, exception.getMessage());
+		}
+		finally {
+			batchProcessor.configure(
+				PropsValues.USERS_UPDATE_LAST_LOGIN_BATCH_INTERVAL,
+				PropsValues.USERS_UPDATE_LAST_LOGIN_BATCH_SIZE);
+		}
+
+		EntityCacheUtil.clearCache(UserImpl.class);
+
+		User updatedUser = _userLocalService.getUser(user.getUserId());
+
+		Assert.assertEquals(loginIP, updatedUser.getLoginIP());
 	}
 
 	private void _testVerifyEmailAddress(boolean expired) throws Exception {
@@ -3327,23 +3622,26 @@ public class UserLocalServiceTest {
 		};
 	}
 
-	private void _updateLastLogin(User user) throws Throwable {
-		AopInvocationHandler aopInvocationHandler =
-			ProxyUtil.fetchInvocationHandler(
-				_userLocalService, AopInvocationHandler.class);
+	private void _updateLastLogin(User user) {
+		ReflectionTestUtil.invoke(
+			_getUserLocalServiceImpl(), "_updateLastLogin",
+			new Class<?>[] {List.class}, Collections.singletonList(user));
+	}
 
-		ServiceWrapper<UserLocalService> serviceWrapper =
-			(ServiceWrapper<UserLocalService>)aopInvocationHandler.getTarget();
+	private User _updatePassword(String passwordsEncryptionAlgorithm, User user)
+		throws Exception {
 
-		UserLocalServiceImpl userLocalServiceImpl =
-			(UserLocalServiceImpl)serviceWrapper.getWrappedService();
+		try (AutoCloseable autoCloseable =
+				ReflectionTestUtil.setFieldValueWithAutoCloseable(
+					PasswordEncryptorUtil.class,
+					"_PASSWORDS_ENCRYPTION_ALGORITHM",
+					passwordsEncryptionAlgorithm)) {
 
-		TransactionInvokerUtil.invoke(
-			TransactionConfig.Factory.create(
-				Propagation.SUPPORTS, new Class<?>[] {Exception.class}),
-			() -> ReflectionTestUtil.invoke(
-				userLocalServiceImpl, "_updateLastLogin",
-				new Class<?>[] {List.class}, Collections.singletonList(user)));
+			String password = RandomTestUtil.randomString(14);
+
+			return _userLocalService.updatePassword(
+				user.getUserId(), password, password, false, false);
+		}
 	}
 
 	private SafeCloseable _updateSecuritySendPasswordResetLinkWithSafeCloseable(

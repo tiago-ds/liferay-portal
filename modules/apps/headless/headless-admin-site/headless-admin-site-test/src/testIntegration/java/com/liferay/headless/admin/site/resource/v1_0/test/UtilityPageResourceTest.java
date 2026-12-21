@@ -5,6 +5,7 @@
 
 package com.liferay.headless.admin.site.resource.v1_0.test;
 
+import com.liferay.adaptive.media.processor.AMAsyncProcessorLocator;
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
 import com.liferay.document.library.kernel.model.DLFolderConstants;
 import com.liferay.document.library.kernel.service.DLAppLocalService;
@@ -45,7 +46,6 @@ import com.liferay.portal.kernel.portletfilerepository.PortletFileRepository;
 import com.liferay.portal.kernel.portletfilerepository.PortletFileRepositoryUtil;
 import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.service.LayoutLocalService;
-import com.liferay.portal.kernel.service.UserLocalService;
 import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
@@ -61,7 +61,6 @@ import com.liferay.portal.kernel.util.PropsValues;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.Time;
 import com.liferay.portal.kernel.workflow.WorkflowConstants;
-import com.liferay.portal.search.test.util.IdempotentRetryAssert;
 import com.liferay.portal.test.log.LogCapture;
 import com.liferay.portal.test.log.LoggerTestUtil;
 import com.liferay.portal.test.rule.Inject;
@@ -82,7 +81,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.TimeUnit;
 
 import org.junit.AfterClass;
 import org.junit.Assert;
@@ -669,24 +667,19 @@ public class UtilityPageResourceTest extends BaseUtilityPageResourceTestCase {
 				expectedBytes, StreamUtil.toByteArray(inputStream));
 		}
 
+		FileEntryTestUtil.generateThumbnails(
+			_amAsyncProcessorLocator, fileEntry);
+
 		UtilityPageResource utilityPageResource = _getUtilityPageResource();
 
-		URL url = new URL(
-			IdempotentRetryAssert.retryAssert(
-				30, TimeUnit.SECONDS, 500, TimeUnit.MILLISECONDS,
-				() -> {
-					UtilityPage getUtilityPage =
-						utilityPageResource.getSiteUtilityPage(
-							testGroup.getExternalReferenceCode(),
-							utilityPage.getExternalReferenceCode());
+		UtilityPage getUtilityPage = utilityPageResource.getSiteUtilityPage(
+			testGroup.getExternalReferenceCode(),
+			utilityPage.getExternalReferenceCode());
 
-					ThumbnailURLReference getThumbnailURLReference =
-						getUtilityPage.getThumbnailURLReference();
+		ThumbnailURLReference getThumbnailURLReference =
+			getUtilityPage.getThumbnailURLReference();
 
-					Assert.assertNotNull(getThumbnailURLReference);
-
-					return getThumbnailURLReference.getUrl();
-				}));
+		URL url = new URL(getThumbnailURLReference.getUrl());
 
 		HttpURLConnection httpURLConnection =
 			(HttpURLConnection)url.openConnection();
@@ -933,21 +926,11 @@ public class UtilityPageResourceTest extends BaseUtilityPageResourceTestCase {
 
 		UtilityPageResource utilityPageResource = _getUtilityPageResource();
 
-		IdempotentRetryAssert.retryAssert(
-			30, TimeUnit.SECONDS, 500, TimeUnit.MILLISECONDS,
-			() -> {
-				UtilityPage getUtilityPage =
-					utilityPageResource.getSiteUtilityPage(
-						testGroup.getExternalReferenceCode(),
-						postUtilityPage.getExternalReferenceCode());
+		UtilityPage getUtilityPage = utilityPageResource.getSiteUtilityPage(
+			testGroup.getExternalReferenceCode(),
+			postUtilityPage.getExternalReferenceCode());
 
-				ThumbnailURLReference thumbnailURLReference =
-					getUtilityPage.getThumbnailURLReference();
-
-				Assert.assertNotNull(thumbnailURLReference);
-
-				return thumbnailURLReference.getUrl();
-			});
+		Assert.assertNotNull(getUtilityPage.getThumbnailURLReference());
 
 		Page<UtilityPage> page = utilityPageResource.getSiteUtilityPagesPage(
 			testGroup.getExternalReferenceCode(), null, null, null, null, null);
@@ -1894,6 +1877,9 @@ public class UtilityPageResourceTest extends BaseUtilityPageResourceTestCase {
 	private static ThumbnailHttpServer _thumbnailHttpServer;
 
 	@Inject
+	private AMAsyncProcessorLocator _amAsyncProcessorLocator;
+
+	@Inject
 	private DLAppLocalService _dlAppLocalService;
 
 	@Inject
@@ -1908,8 +1894,5 @@ public class UtilityPageResourceTest extends BaseUtilityPageResourceTestCase {
 
 	@Inject
 	private PortletFileRepository _portletFileRepository;
-
-	@Inject
-	private UserLocalService _userLocalService;
 
 }

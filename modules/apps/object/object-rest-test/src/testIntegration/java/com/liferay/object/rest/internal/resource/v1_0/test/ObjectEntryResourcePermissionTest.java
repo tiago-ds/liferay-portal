@@ -17,6 +17,7 @@ import com.liferay.object.model.ObjectAction;
 import com.liferay.object.model.ObjectDefinition;
 import com.liferay.object.model.ObjectEntry;
 import com.liferay.object.model.ObjectEntryFolder;
+import com.liferay.object.rest.test.util.ObjectEntryTestUtil;
 import com.liferay.object.service.ObjectActionLocalService;
 import com.liferay.object.service.ObjectEntryFolderLocalService;
 import com.liferay.petra.string.StringBundler;
@@ -27,6 +28,7 @@ import com.liferay.portal.kernel.json.JSONArray;
 import com.liferay.portal.kernel.json.JSONFactoryUtil;
 import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.json.JSONUtil;
+import com.liferay.portal.kernel.model.ResourceConstants;
 import com.liferay.portal.kernel.model.Role;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.model.UserGroupRole;
@@ -45,10 +47,16 @@ import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.HashMapDictionaryBuilder;
 import com.liferay.portal.kernel.util.Http;
 import com.liferay.portal.kernel.util.LocaleUtil;
+import com.liferay.portal.kernel.util.MapUtil;
 import com.liferay.portal.kernel.util.PortalUtil;
 import com.liferay.portal.kernel.util.PropsValues;
+import com.liferay.portal.kernel.util.SetUtil;
+import com.liferay.portal.kernel.util.URLCodec;
 import com.liferay.portal.kernel.util.UnicodeProperties;
 import com.liferay.portal.kernel.util.UnicodePropertiesBuilder;
+import com.liferay.portal.test.log.LogCapture;
+import com.liferay.portal.test.log.LogEntry;
+import com.liferay.portal.test.log.LoggerTestUtil;
 import com.liferay.portal.test.rule.FeatureFlag;
 import com.liferay.portal.test.rule.FeatureFlags;
 import com.liferay.portal.test.rule.Inject;
@@ -66,6 +74,7 @@ import java.io.Serializable;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.Assert;
@@ -169,6 +178,165 @@ public class ObjectEntryResourcePermissionTest
 	}
 
 	@Test
+	public void testGetObjectEntriesPageWithObjectEntryWithoutResourcePermissions()
+		throws Exception {
+
+		ObjectDefinition objectDefinition = getObjectDefinition1();
+
+		String value = RandomTestUtil.randomString();
+
+		ObjectEntry objectEntry1 = ObjectEntryTestUtil.addObjectEntry(
+			objectDefinition, OBJECT_FIELD_NAME_1, value);
+		ObjectEntry objectEntry2 = ObjectEntryTestUtil.addObjectEntry(
+			objectDefinition, OBJECT_FIELD_NAME_1, value);
+		ObjectEntry objectEntry3 = ObjectEntryTestUtil.addObjectEntry(
+			objectDefinition, OBJECT_FIELD_NAME_1, value);
+
+		resourcePermissionLocalService.deleteResourcePermissions(
+			TestPropsValues.getCompanyId(), objectDefinition.getClassName(),
+			ResourceConstants.SCOPE_INDIVIDUAL,
+			objectEntry2.getObjectEntryId());
+
+		try (LogCapture logCapture = LoggerTestUtil.configureLog4JLogger(
+				"com.liferay.object.internal.security.permission.resource." +
+					"ObjectEntryModelResourcePermission",
+				LoggerTestUtil.WARN)) {
+
+			String allItemsJSON = JSONUtil.put(
+				"items",
+				JSONUtil.putAll(
+					JSONUtil.put("id", objectEntry1.getObjectEntryId()),
+					JSONUtil.put("id", objectEntry2.getObjectEntryId()),
+					JSONUtil.put("id", objectEntry3.getObjectEntryId()))
+			).toString();
+			String endpoint = StringBundler.concat(
+				objectDefinition.getRESTContextPath(), "?filter=",
+				URLCodec.encodeURL(
+					StringBundler.concat(
+						OBJECT_FIELD_NAME_1, " eq '", value, "'")));
+
+			JSONAssert.assertEquals(
+				allItemsJSON,
+				HTTPTestUtil.invokeToString(null, endpoint, Http.Method.GET),
+				JSONCompareMode.STRICT_ORDER);
+
+			JSONAssert.assertEquals(
+				allItemsJSON,
+				HTTPTestUtil.invokeToString(
+					null, objectDefinition.getRESTContextPath(),
+					Http.Method.GET),
+				JSONCompareMode.STRICT_ORDER);
+
+			addResourcePermission(
+				ActionKeys.VIEW, objectDefinition.getClassName(),
+				roleLocalService.getRole(
+					TestPropsValues.getCompanyId(), RoleConstants.GUEST));
+
+			String guestItemsJSON = JSONUtil.put(
+				"items",
+				JSONUtil.putAll(
+					JSONUtil.put("id", objectEntry1.getObjectEntryId()),
+					JSONUtil.put("id", objectEntry3.getObjectEntryId()))
+			).toString();
+
+			HTTPTestUtil.customize(
+			).withGuest(
+			).apply(
+				() -> {
+					JSONAssert.assertEquals(
+						guestItemsJSON,
+						HTTPTestUtil.invokeToString(
+							null, endpoint, Http.Method.GET),
+						JSONCompareMode.STRICT_ORDER);
+
+					try (ConfigurationTemporarySwapper
+							configurationTemporarySwapper =
+								new ConfigurationTemporarySwapper(
+									"com.liferay.portal.security.permission." +
+										"internal.configuration." +
+											"InlinePermissionConfiguration",
+									MapUtil.<String, Object>singletonDictionary(
+										"sqlCheckEnabled", false))) {
+
+						JSONAssert.assertEquals(
+							guestItemsJSON,
+							HTTPTestUtil.invokeToString(
+								null, objectDefinition.getRESTContextPath(),
+								Http.Method.GET),
+							JSONCompareMode.STRICT_ORDER);
+					}
+
+					JSONObject jsonObject = HTTPTestUtil.invokeToJSONObject(
+						null,
+						objectDefinition.getRESTContextPath() + "/" +
+							objectEntry2.getObjectEntryId(),
+						Http.Method.GET);
+
+					Assert.assertEquals(
+						"NOT_FOUND", jsonObject.getString("status"));
+				}
+			);
+
+			List<LogEntry> logEntries = logCapture.getLogEntries();
+
+			String message = StringBundler.concat(
+				"No individual resource permissions exist for {companyId=",
+				TestPropsValues.getCompanyId(), ", name=",
+				objectDefinition.getClassName(), ", primKey=",
+				objectEntry2.getObjectEntryId(), ", scope=",
+				ResourceConstants.SCOPE_INDIVIDUAL, "}");
+
+			for (LogEntry logEntry : logEntries) {
+				Assert.assertEquals(message, logEntry.getMessage());
+				Assert.assertEquals(
+					LoggerTestUtil.WARN, logEntry.getPriority());
+				Assert.assertNull(logEntry.getThrowable());
+			}
+
+			Assert.assertEquals(logEntries.toString(), 3, logEntries.size());
+		}
+	}
+
+	@Test
+	public void testGetObjectEntriesPageWithSharedObjectEntries()
+		throws Exception {
+
+		ObjectDefinition objectDefinition = getObjectDefinition1();
+
+		ObjectEntry objectEntry1 = ObjectEntryTestUtil.addObjectEntry(
+			objectDefinition, OBJECT_FIELD_NAME_1,
+			RandomTestUtil.randomString());
+		ObjectEntry objectEntry2 = ObjectEntryTestUtil.addObjectEntry(
+			objectDefinition, OBJECT_FIELD_NAME_1,
+			RandomTestUtil.randomString());
+
+		String password = RandomTestUtil.randomString();
+
+		User user = addUser(
+			RandomTestUtil.randomString(UniqueStringRandomizerBumper.INSTANCE),
+			password);
+
+		_addSharingEntry(objectEntry1, user);
+		_addSharingEntry(objectEntry2, user);
+
+		Assert.assertEquals(
+			SetUtil.fromArray(
+				new long[] {
+					objectEntry1.getObjectEntryId(),
+					objectEntry2.getObjectEntryId()
+				}),
+			_getObjectEntryIds(objectDefinition, password, user));
+
+		objectEntryLocalService.expireObjectEntry(
+			TestPropsValues.getUserId(), objectEntry1.getObjectEntryId(),
+			ServiceContextTestUtil.getServiceContext());
+
+		Assert.assertEquals(
+			SetUtil.fromArray(new long[] {objectEntry2.getObjectEntryId()}),
+			_getObjectEntryIds(objectDefinition, password, user));
+	}
+
+	@Test
 	@TestInfo("LPD-62553")
 	public void testGetObjectEntryActions() throws Exception {
 		_testGetObjectEntryActions(true);
@@ -224,7 +392,7 @@ public class ObjectEntryResourcePermissionTest
 		// With asset library administrator role
 
 		DepotEntry depotEntry = depotEntryLocalService.addDepotEntry(
-			RandomTestUtil.randomLocaleStringMap(),
+			TestPropsValues.getUserId(), RandomTestUtil.randomLocaleStringMap(),
 			RandomTestUtil.randomLocaleStringMap(), DepotConstants.TYPE_SPACE,
 			ServiceContextTestUtil.getServiceContext());
 
@@ -869,6 +1037,17 @@ public class ObjectEntryResourcePermissionTest
 			RandomTestUtil.randomString(), serviceContext);
 	}
 
+	private void _addSharingEntry(ObjectEntry objectEntry, User user)
+		throws Exception {
+
+		_sharingEntryLocalService.addSharingEntry(
+			null, TestPropsValues.getUserId(), 0, 0, user.getUserId(),
+			classNameLocalService.getClassNameId(
+				objectEntry.getModelClassName()),
+			objectEntry.getObjectEntryId(), objectEntry.getGroupId(), false,
+			List.of(SharingEntryAction.VIEW), null, new ServiceContext());
+	}
+
 	private void _assertPermissions(
 			JSONArray expectedPermissionsJSONArray, JSONObject jsonObject)
 		throws Exception {
@@ -1016,6 +1195,45 @@ public class ObjectEntryResourcePermissionTest
 		);
 
 		return atomicReference.get();
+	}
+
+	private Set<Long> _getObjectEntryIds(
+			ObjectDefinition objectDefinition, String password, User user)
+		throws Exception {
+
+		AtomicReference<JSONObject> atomicReference = new AtomicReference<>();
+
+		HTTPTestUtil.customize(
+		).withCredentials(
+			user.getEmailAddress(), password
+		).apply(
+			() -> {
+				Assert.assertEquals(
+					200,
+					HTTPTestUtil.invokeToHttpCode(
+						null, objectDefinition.getRESTContextPath(),
+						Http.Method.GET));
+
+				atomicReference.set(
+					HTTPTestUtil.invokeToJSONObject(
+						null, objectDefinition.getRESTContextPath(),
+						Http.Method.GET));
+			}
+		);
+
+		JSONObject jsonObject = atomicReference.get();
+
+		JSONArray itemsJSONArray = jsonObject.getJSONArray("items");
+
+		long[] objectEntryIds = new long[itemsJSONArray.length()];
+
+		for (int i = 0; i < itemsJSONArray.length(); i++) {
+			JSONObject itemJSONObject = itemsJSONArray.getJSONObject(i);
+
+			objectEntryIds[i] = itemJSONObject.getLong("id");
+		}
+
+		return SetUtil.fromArray(objectEntryIds);
 	}
 
 	private int _getObjectEntryTranslationHTTPCode(

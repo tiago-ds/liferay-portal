@@ -8,11 +8,17 @@ import {Page, expect, mergeTests} from '@playwright/test';
 import {dataApiHelpersTest} from '../../../fixtures/dataApiHelpersTest';
 import {isolatedSiteTest} from '../../../fixtures/isolatedSiteTest';
 import {loginTest} from '../../../fixtures/loginTest';
+import {systemSettingsPageTest} from '../../../fixtures/systemSettingsPageTest';
 import {createCategories} from '../../../helpers/CreateCategories';
 import {changeManagementToolbarView} from '../../../utils/changeManagementToolbarView';
 import {checkAccessibility} from '../../../utils/checkAccessibility';
 import {clickAndExpectToBeVisible} from '../../../utils/clickAndExpectToBeVisible';
 import getRandomString from '../../../utils/getRandomString';
+import {
+	performLoginViaApi,
+	performLogout,
+	userData,
+} from '../../../utils/performLogin';
 import getBasicWebContentStructureId from '../../../utils/structured-content/getBasicWebContentStructureId';
 import {waitForAlert} from '../../../utils/waitForAlert';
 import addSingleApproverWorkflow from '../../content-dashboard-web/main/utils/addSingleApproverWorkflow';
@@ -24,7 +30,8 @@ const test = mergeTests(
 	dataApiHelpersTest,
 	isolatedSiteTest,
 	journalPagesTest,
-	loginTest()
+	loginTest(),
+	systemSettingsPageTest
 );
 
 test(
@@ -649,6 +656,74 @@ test(
 );
 
 test(
+	'Commenter names are shown as text in the comment search',
+	{tag: '@LPD-119815'},
+	async ({apiHelpers, journalPage, page, site}) => {
+		const keyword = getRandomString();
+
+		const structuredContent =
+			await apiHelpers.headlessDelivery.postStructuredContent({
+				contentStructureId:
+					await getBasicWebContentStructureId(apiHelpers),
+				datePublished: new Date().toISOString(),
+				siteId: site.id,
+				title: keyword,
+				viewableBy: 'Anyone',
+			});
+
+		const user = await apiHelpers.headlessAdminUser.postUserAccount({
+			givenName: `<b>${keyword}</b>`,
+		});
+
+		userData[user.alternateName] = {
+			name: user.givenName,
+			password: 'test',
+			surname: user.familyName,
+		};
+
+		const siteMemberRole =
+			await apiHelpers.headlessAdminUser.getRoleByName('Site Member');
+
+		await apiHelpers.headlessAdminUser.assignUserToSite(
+			siteMemberRole.id,
+			site.id,
+			user.id
+		);
+
+		await performLogout(page);
+
+		await performLoginViaApi({page, screenName: user.alternateName});
+
+		await apiHelpers.headlessDelivery.postStructuredContentComment(
+			structuredContent.id,
+			keyword
+		);
+
+		await performLogout(page);
+
+		await performLoginViaApi({page, screenName: 'test'});
+
+		await journalPage.goto(site.friendlyUrlPath);
+
+		await journalPage.search(keyword);
+
+		await clickAndExpectToBeVisible({
+			autoClick: true,
+			target: page.getByText('Comments', {exact: true}),
+			trigger: page.locator('button[id$="_searchIn"]'),
+		});
+
+		await page.waitForURL(/_searchIn=comments/);
+
+		await changeManagementToolbarView(page, 'Table');
+
+		await expect(
+			page.getByText(`<b>${keyword}</b> ${user.familyName}`)
+		).toBeVisible();
+	}
+);
+
+test(
 	'Comments of web content can be searched by keyword',
 	{tag: '@LPS-202596'},
 	async ({apiHelpers, journalPage, page, site}) => {
@@ -723,6 +798,50 @@ test(
 			page.getByText('Enjoy using the best DXP on Earth!')
 		).toBeVisible();
 		await expect(page.getByText('Welcome to Liferay DXP')).toBeVisible();
+	}
+);
+
+test(
+	'Comments of web content are shown as text in the comment search',
+	{tag: '@LPD-119814'},
+	async ({apiHelpers, journalPage, page, site}) => {
+		const keyword = getRandomString();
+
+		const structuredContent =
+			await apiHelpers.headlessDelivery.postStructuredContent({
+				contentStructureId:
+					await getBasicWebContentStructureId(apiHelpers),
+				datePublished: new Date().toISOString(),
+				siteId: site.id,
+				title: keyword,
+			});
+
+		await apiHelpers.headlessDelivery.postStructuredContentComment(
+			structuredContent.id,
+			`<p>${keyword} &lt;b&gt;${keyword}&lt;/b&gt;</p>`
+		);
+
+		await journalPage.goto(site.friendlyUrlPath);
+
+		await journalPage.search(keyword);
+
+		await clickAndExpectToBeVisible({
+			autoClick: true,
+			target: page.getByText('Comments', {exact: true}),
+			trigger: page.locator('button[id$="_searchIn"]'),
+		});
+
+		await page.waitForURL(/_searchIn=comments/);
+
+		const comment = page.getByText(`${keyword} <b>${keyword}</b>`);
+
+		await changeManagementToolbarView(page, 'List');
+
+		await expect(comment).toBeVisible();
+
+		await changeManagementToolbarView(page, 'Table');
+
+		await expect(comment).toBeVisible();
 	}
 );
 
@@ -999,5 +1118,46 @@ test(
 		await expect(
 			structuresFrame.getByRole('row', {name: `Select ${structureName}`})
 		).toContainText('Asset Library or Space');
+	}
+);
+
+test(
+	'Ensure the new feed form shows the given feed ID',
+	{tag: '@LPD-119250'},
+	async ({journalPage, page, site, systemSettingsPage}) => {
+		await test.step('Allow custom feed IDs', async () => {
+			await systemSettingsPage.goToConfiguration(
+				'com.liferay.journal.web.internal.configuration.JournalWebConfiguration'
+			);
+
+			await systemSettingsPage.checkOption(
+				'Journal Feed Force Autogenerate ID',
+				false
+			);
+
+			await systemSettingsPage.saveAndWaitForAlert();
+		});
+
+		const feedId = '&lt;' + getRandomString() + '&gt;';
+
+		try {
+			await test.step('Ensure the feed ID is shown as given', async () => {
+				await journalPage.gotoAddFeed({
+					newFeedId: feedId,
+					siteUrl: site.friendlyUrlPath,
+				});
+
+				await expect(page.getByLabel('ID', {exact: true})).toHaveValue(
+					feedId
+				);
+			});
+		}
+		finally {
+			await systemSettingsPage.goToConfiguration(
+				'com.liferay.journal.web.internal.configuration.JournalWebConfiguration'
+			);
+
+			await systemSettingsPage.resetToDefaultValues();
+		}
 	}
 );

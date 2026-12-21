@@ -13,7 +13,7 @@ Run premerge checks against the current branch. The skill iterates through the v
 
 ## Steps
 
-1. [set_up_branch.sh](set_up_branch.sh) checks and rebases the branch and prints its commit messages for the wording check. See **Preconditions**.
+1. [set_up_branch.sh](set_up_branch.sh) checks and rebases the branch, names the run for `record_run.sh`, and prints its commit messages for the wording check. See **Preconditions**.
 
 1. [set_up_validations.sh](set_up_validations.sh) selects the validations the diff needs, writes the sections each one runs, and runs the shared builds they need. See **Pass 1: Estimate** and **Shared Preconditions**.
 
@@ -27,19 +27,25 @@ The four scripts this document runs to set up and run validations, `run_static_v
 
 ## Repository Settings
 
-Use the column for the repository that a remote of this checkout points at (check `git remote --verbose`). A branch that shares no history with a local `master-private`, including in a checkout that has none, uses the `liferay/liferay-portal` column, even when a remote points at `liferay/liferay-portal-ee`.
+Pick the column from the remotes of this checkout (check `git remote --verbose`) and the history of the branch. `liferay/liferay-portal` and `liferay/liferay-portal-ee` share the history of `master`, so only the remotes tell them apart.
 
-| Setting | `liferay/liferay-portal` | `liferay/liferay-portal-ee` |
-| --- | --- | --- |
-| **Base Branch** | `master` | `master-private` |
-| **Forward Target** | `brianchandotcom/liferay-portal` | |
-| **Scopes** | branch, portal, workspaces | branch, workspaces |
-| **Skipped Validations** | Workspace Source Format | Workspace Source Format |
-| **Rules Commit** | `HEAD` | `master` |
+1. When a remote points at `liferay/liferay-portal-ee` and the branch shares history with a local `master-private`, use the `liferay/liferay-portal-ee` `master-private` column.
 
-Both skip Workspace Source Format because Source Format already formats every changed file, workspace files included, as CI's `ci:test:sf` does. `liferay-portal-ee` has no `portal-impl` of its own, so Source Format runs from the one that the **SDK** precondition lays over the checkout.
+1. Otherwise, use the `liferay/liferay-portal-ee` `master` column when `upstream` points at `liferay/liferay-portal-ee`, or when a remote points at it and none points at `liferay/liferay-portal`.
 
-In `liferay-portal-ee`, this skill and its validations are copied from local `master`, so local `master` is the rules commit there.
+1. Otherwise, use the `liferay/liferay-portal` column, even when a remote points at `liferay/liferay-portal-ee`.
+
+| Setting | `liferay/liferay-portal` | `liferay/liferay-portal-ee` `master` | `liferay/liferay-portal-ee` `master-private` |
+| --- | --- | --- | --- |
+| **Base Branch** | `master` | `master` | `master-private` |
+| **Forward Target** | `brianchandotcom/liferay-portal` | `brianchandotcom/liferay-portal-ee` | |
+| **Scopes** | branch, portal, workspaces | branch, portal, workspaces | branch, workspaces |
+| **Skipped Validations** | Workspace Source Format | Workspace Source Format | Source Format |
+| **Rules Commit** | `HEAD` | `HEAD` | `master` |
+
+On `master`, Source Format already formats every changed file, workspace files included, as CI's `ci:test:sf` does, so Workspace Source Format is skipped. `master-private` has no `portal-impl`, and CI's `ci:test:sf` formats each changed workspace there with its own formatter and Prettier, so the skill runs Workspace Source Format instead of Source Format.
+
+On `master-private`, this skill and its validations are copied from local `master`, so local `master` is the rules commit there.
 
 `${BASE_BRANCH}` below stands for the **Base Branch** setting, and `${SOURCE_SHA}` stands for the **Rules Commit** setting, which is the commit this document and its validations were read from.
 
@@ -51,9 +57,9 @@ The **Forward Target** is the repository `ci:forward` merges a pull request into
 
 ## Preconditions
 
-Run [set_up_branch.sh](set_up_branch.sh) beside this document once, from anywhere in the checkout. It takes the column of the settings from the remotes and the history of the branch, and checks, in order, that `HEAD` is a feature branch with a clean working tree, that the branch started from `${BASE_BRANCH}` and adds no more than 500 commits over it, that the branch is rebased on the latest `${BASE_BRANCH}`, that `ci:forward` can merge it into the forward target, that `liferay-portal-ee` copied its skills from the latest `master`, that the diff is nonempty, and that no changed module holds a source file a personal ignore rule hides from Git, which passes every validation here and fails CI's clean checkout. To rebase, it fast forwards local `${BASE_BRANCH}` from `upstream`, or from the remote that points at the repository, and rebases onto it, or onto the forward target for a branch that already holds commits of the target that `${BASE_BRANCH}` lacks. It also links the checkout's Gradle build cache to the one every checkout on the machine shares, so a new worktree does not compile every module from scratch. In the same response that runs it, read [commit-message-wording.md](commit-message-wording.md) as a parallel call, so the check below costs no request of its own.
+Run [set_up_branch.sh](set_up_branch.sh) beside this document once, from anywhere in the checkout. It takes the column of the settings from the remotes and the history of the branch, and checks, in order, that `HEAD` is a feature branch with a clean working tree, that the branch started from `${BASE_BRANCH}` and adds no more than 500 commits over it, that the branch is rebased on the latest `${BASE_BRANCH}`, that `ci:forward` can merge it into the forward target, that a `master-private` checkout copied its skills from the latest `master`, that the diff is nonempty, and that no changed module holds a source file a personal ignore rule hides from Git, which passes every validation here and fails CI's clean checkout. To rebase, it fast forwards local `${BASE_BRANCH}` from `upstream`, or from the remote that points at the repository, and rebases onto it, or onto the forward target for a branch that already holds commits of the target that `${BASE_BRANCH}` lacks. It fetches the forward target from a remote that points at it, which a private forward target such as `brianchandotcom/liferay-portal-ee` needs, and from its public URL otherwise. It also links the checkout's Gradle build cache to the one every checkout on the machine shares, so a new worktree does not compile every module from scratch. Once every check has passed, it writes a run ID to `build/pr-check/run-id.txt` and prints it as the line `pr-check run <id>`, which marks where the run starts for `record_run.sh`. In the same response that runs it, read [commit-message-wording.md](commit-message-wording.md) as a parallel call, so the check below costs no request of its own.
 
-When it exits 0, the branch is ready. The last lines set `${BASE_BRANCH}`, `${BASE_REF}`, `${FORWARD_TIP}`, `${MERGE_BASE}`, and `${REPO_ROOT}`. `${BASE_REF}` is the diff baseline, which is `${FORWARD_TIP}` for a branch that sits on the forward target and local `${BASE_BRANCH}` otherwise. Above them, it prints the message of every commit the branch adds. Read them as [commit-message-wording.md](commit-message-wording.md) describes. When it flags or notes any text, show its block and ask the developer whether to stop and reword or to continue, before running `set_up_validations.sh`, so a reword costs no build. Never hold the block for the Results Summary. Relay each other line it prints above the settings to the developer in one line.
+When it exits 0, the branch is ready. The last lines set `${BASE_BRANCH}`, `${BASE_REF}`, `${FORWARD_TIP}`, `${MERGE_BASE}`, `${REPOSITORY}`, and `${REPO_ROOT}`. `${REPOSITORY}` is the repository of the column it picked, which `pr` sends the pull request to. `${BASE_REF}` is the diff baseline, which is `${FORWARD_TIP}` for a branch that sits on the forward target and local `${BASE_BRANCH}` otherwise. Above them, it prints the message of every commit the branch adds. Read them as [commit-message-wording.md](commit-message-wording.md) describes. When it flags or notes any text, show its block and ask the developer whether to stop and reword or to continue, before running `set_up_validations.sh`, so a reword costs no build. Never hold the block for the Results Summary. Relay each other line it prints above the settings, apart from the `pr-check run` line, to the developer in one line.
 
 ## Pass 1: Estimate
 
@@ -77,7 +83,7 @@ A validation names the setup it needs under `## Preconditions`, and its **Comman
 
 - **Portal Classpath** deploys the jars a module's test classpath reads from the app server. It leaves out CI's `unzip-tomcat` step, which deletes the bundle every checkout shares.
 
-- **SDK** sets up the SDK the source formatter runs from. In a checkout with a `build-working-dir.xml`, as in `liferay-portal-ee`, it first runs that file to lay `liferay-portal` over the checkout, as CI does.
+- **SDK** sets up the SDK the source formatter runs from.
 
 After each build it restores any tracked file the build rewrote as a side effect, such as a `bnd.bnd` or `packageinfo` version bump, and prints a line naming them. Relay each one in one line.
 
@@ -105,11 +111,15 @@ Run the validations in the order below. The order is dependency-driven: drift fi
 
 1. [Integration Test Rule Once](validations/branch/integration-test-rule-once.md) (static)
 
+1. [Delete After Test Run](validations/branch/delete-after-test-run.md) (static)
+
 1. [Redundant Assert Message](validations/branch/redundant-assert-message.md) (static)
 
 1. [Redundant Contains on Race Receivers](validations/branch/redundant-contains-race-receivers.md) (static)
 
 1. [Useless Volatile](validations/branch/useless-volatile.md) (static)
+
+1. [Final Fields Private Constructor](validations/branch/final-fields-private-constructor.md) (static)
 
 1. [Workspace Source Format](validations/workspaces/source-format.md)
 
@@ -147,6 +157,10 @@ Run the validations in the order below. The order is dependency-driven: drift fi
 
 1. [Service Holder Usage](validations/branch/service-holder-usage.md) (static)
 
+1. [Servlet Context Reference](validations/branch/servlet-context-reference.md) (static)
+
+1. [Log Reference](validations/branch/log-reference.md) (static)
+
 1. [Strict Builder](validations/branch/strict-builder.md) (static)
 
 1. [BeanParamUtil Getter](validations/branch/bean-param-util-getter.md) (static)
@@ -161,8 +175,6 @@ Run the validations in the order below. The order is dependency-driven: drift fi
 
 1. [Class New Instance](validations/branch/class-new-instance.md) (static)
 
-1. [Panel App Portlet ID](validations/branch/panel-app-portlet-id.md) (static)
-
 1. [Reference Collection](validations/branch/reference-collection.md) (static)
 
 1. [Sized Hash Collection](validations/branch/sized-hash-collection.md) (static)
@@ -173,7 +185,13 @@ Run the validations in the order below. The order is dependency-driven: drift fi
 
 1. [String Bytes Reader](validations/branch/string-bytes-reader.md) (static)
 
-1. [Append Replacement Loop](validations/branch/append-replacement-loop.md) (static)
+1. [Locale Of](validations/branch/locale-of.md) (static)
+
+1. [Object Field Compare Business Type](validations/branch/object-field-compare-business-type.md) (static)
+
+1. [JSPRenderer Usage](validations/branch/jsp-renderer-usage.md) (static)
+
+1. [Company Admin Request Company](validations/branch/company-admin-request-company.md) (static)
 
 1. [Full Portal Build](validations/portal/full-portal-build.md)
 
@@ -207,7 +225,7 @@ The rules below divide in two. Dispatch, ordering, handoffs, the selection, and 
 
 Start every selected validation at `NOT RUN`, then run them in the shared subagents below, each of type `pr-check-validation`, defined in [pr-check-validation.md](../../agents/pr-check-validation.md), which runs on Sonnet. A subagent spawned without that type inherits your model instead. **Give it only the path of its section file**, `${REPO_ROOT}/build/pr-check/sections/<folder>/<validation file name>`, and tell it to read the file before anything else. The path follows from the selection, so never list the directory. Never paste the sections into the prompt, and never read the file yourself, since every line in this conversation is sent again with each later request. A validation with no **Autocommit** section makes no commit, which says nothing about the working tree, since such a validation can still build and leave output behind. Record its result, and capture any note the command directs it to return. Tell the subagent to run every command in the foreground and to return only once it has a verdict. A subagent that starts a build in the background and returns while it runs hands back no verdict, and nothing reports the build's result afterward. Do not halt on a failure, so the developer sees the full picture. Wait for subagents through their completion notifications only. Never schedule a wakeup, a timer, or a cron job as a fallback, since a pending one keeps a headless run alive until it fires, and in an interactive session it fires after the run has ended.
 
-The validations marked static in the list above need no build, no shared precondition, and no commit. Once the first batch below has returned, run [run_validation_scripts.sh](run_validation_scripts.sh) beside this document with `${MERGE_BASE}` as one foreground Bash call with a timeout of 600000 milliseconds, and once it has returned, run [run_static_validations.sh](run_static_validations.sh) beside it the same way. Never run them together, since a script can rewrite the working tree and commit, and a static validation reads the working tree. `run_static_validations.sh` reads the static markers in the list above and prints one line for every selected static validation. For one whose **Command** is a single block that sets `${FINDINGS}`, it runs the block and prints `<name> PASS` when the block printed nothing, to standard output or to standard error, which is that validation's `PASS`, and `<name> needs a subagent` otherwise. For any other, it prints `<name> needs a subagent`. `run_validation_scripts.sh` runs the script beside each selected validation that has one, such as `per_module_compile.sh` beside `per-module-compile.md`, in the order of the list above. Each script follows the steps of its **Command** and **Autocommit** that need no judgment. For a script that decided its validation, it prints the name and the result, such as `Per-Module Compile PASS`, with any note. For one that stopped, such as on a failed build, a **Baseline** finding, or a case its **Command** leaves to judgment, it prints `<name> needs a subagent`. Record each decided result in its row as printed, keeping a qualifier such as Baseline's `(baseline-all + ...)` in the same cell, and record the violations or note it printed. Dispatch every validation `run_static_validations.sh` says needs a subagent to a single `pr-check-validation` subagent, rather than one subagent each. Give the subagent each validation's name, `${VALIDATION_FILE}`, and section file. Tell it to read every section file in its first response as parallel Read calls, to start every command in its next response as parallel Bash calls, and to return one verdict block per validation, headed by its name. Record each block in that validation's row. A subagent of its own costs each validation the whole starting context of a subagent, and wakes this runner once more for its result. Add every validation `run_validation_scripts.sh` says needs a subagent to the second batch below in its place in the list, where the validation runs as one with no script.
+The validations marked static in the list above need no build, no shared precondition, and no commit. Once the first batch below has returned, run [run_validation_scripts.sh](run_validation_scripts.sh) beside this document with `${MERGE_BASE}` as one foreground Bash call with a timeout of 600000 milliseconds, and once it has returned, run [run_static_validations.sh](run_static_validations.sh) beside it with `${MERGE_BASE}` the same way. Never run them together, since a script can rewrite the working tree and commit, and a static validation reads the working tree. `run_static_validations.sh` reads the static markers in the list above and prints one line for every selected static validation. For one whose **Command** is a single block that sets `${FINDINGS}`, it runs the block and prints `<name> PASS` when the block printed nothing, to standard output or to standard error, which is that validation's `PASS`, and `<name> needs a subagent` otherwise. For any other, it prints `<name> needs a subagent`. `run_validation_scripts.sh` runs the script beside each selected validation that has one, such as `per_module_compile.sh` beside `per-module-compile.md`, in the order of the list above. Each script follows the steps of its **Command** and **Autocommit** that need no judgment. For a script that decided its validation, it prints the name and the result, such as `Per-Module Compile PASS`, with any note. For one that stopped, such as on a failed build, a **Baseline** finding, or a case its **Command** leaves to judgment, it prints `<name> needs a subagent`. Record each decided result in its row as printed, keeping a qualifier such as Baseline's `(baseline-all + ...)` in the same cell, and record the violations or note it printed. Dispatch every validation `run_static_validations.sh` says needs a subagent to a single `pr-check-validation` subagent, rather than one subagent each. Give the subagent each validation's name, `${VALIDATION_FILE}`, and section file. Tell it to read every section file in its first response as parallel Read calls, to start every command in its next response as parallel Bash calls, and to return one verdict block per validation, headed by its name. Record each block in that validation's row. A subagent of its own costs each validation the whole starting context of a subagent, and wakes this runner once more for its result. Add every validation `run_validation_scripts.sh` says needs a subagent to the second batch below in its place in the list, where the validation runs as one with no script.
 
 Every validation that is not static can write to the working tree, so none of them runs alongside another. They run in two batches, each in a single subagent rather than one subagent each. The first batch holds those from **Instance Wrapper Build** through **PR Reviewer** in the list above, apart from those with a script, and runs first. **Service Builder** and **Source Format** have scripts, so they run in `run_validation_scripts.sh` after it, and a regeneration also covers any fix PR Reviewer made. The second holds the rest, from **Workspace Source Format** on, apart from the static ones and those `run_validation_scripts.sh` decided, and starts once both scripts above have returned. Dispatch no subagent for a batch that has nothing left in it. Give each batch's subagent the name and section file of every selected validation in it, in list order, with the values each one needs, such as `${VALIDATION_FILE}` or `${BUILD_ROOT}`. Tell it to run them one at a time in that order, each to its verdict and any commit before the next starts, and to return one verdict block per validation, headed by its name. A subagent of its own costs each validation a request of this runner to dispatch it and another to read its result, and each request sends this whole conversation again. When a validation in a batch hands off to one that is not in it, as **Per-Module Compile** can to **Full Portal Build**, tell the subagent to say so in that validation's block, and run the named validation once the batch returns. After a batch returns, recompute the selection when a validation in it made a commit that may add a path, and run whatever is newly selected and has not already run, with the second batch when it has not yet started and after it otherwise.
 
@@ -245,7 +263,7 @@ After the two passes complete, emit a Results Summary block. It is the canonical
 
 Capture the tested commit with `git rev-parse HEAD` **after** Pass 2 completes, and in the same Bash call print `build/test-plan/result.json` for the test plan question below and run [record_run.sh](record_run.sh) beside this document, so the SHA reflects the tree that was actually exercised — including any autocommits the validations made, such as the `<TICKET> SF` source-format commit. This is the commit the `pr` skill pushes as the PR head and the commit the webhook binds the `pr-check` status to, so a reviewer can tell whether the current head is the one that was tested.
 
-`record_run.sh` writes `build/pr-check/run.json` with the tested SHA, the minutes the run took, the model, a hash of this skill, and the tokens the runner, the subagents, and PR Reviewer used. The `pr` and `pr-check-publish` skills add those fields to the hidden marker, so leave them out of the Results Summary.
+`record_run.sh` writes `build/pr-check/run.json` with the tested SHA, the minutes the run took, the model, a hash of this skill, and the tokens the runner, the subagents, and PR Reviewer used, for this run alone, as [contributing.md](references/contributing.md) describes. The `pr` and `pr-check-publish` skills add those fields to the hidden marker, so leave them out of the Results Summary.
 
 The block is the overall state and tested SHA, followed by a table with one row per **selected** validation, including any still `NOT RUN`, in the execution order above, apart from those that returned `NOT APPLICABLE`. A workspace validation has one row for each workspace it ran for, named with the workspace in parentheses, such as `Workspace Compile (liferay-aihub-workspace)`. Validations that were not selected are omitted rather than listed as skipped, so the table reflects only what the diff exercised. When no validation was selected, omit the table as well and say so in one line, since a header with no rows reads as a table that failed to render.
 

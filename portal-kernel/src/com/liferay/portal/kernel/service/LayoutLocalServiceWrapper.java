@@ -78,6 +78,8 @@ public class LayoutLocalServiceWrapper
 	 FriendlyURLNormalizerUtil#normalize(String)}.
 	 * @param masterLayoutPageTemplateEntryERC the external reference code of
 	 the master layout page template entry
+	 * @param masterLayoutPageTemplateEntryScopeERC the scope external
+	 reference code of the master layout page template entry
 	 * @param serviceContext the service context to be applied. Must set the
 	 UUID for the layout. Can set the creation date, modification
 	 date, and expando bridge attributes for the layout. For layouts
@@ -106,6 +108,7 @@ public class LayoutLocalServiceWrapper
 			String typeSettings, boolean hidden, boolean system,
 			java.util.Map<java.util.Locale, String> friendlyURLMap,
 			String masterLayoutPageTemplateEntryERC,
+			String masterLayoutPageTemplateEntryScopeERC,
 			ServiceContext serviceContext)
 		throws com.liferay.portal.kernel.exception.PortalException {
 
@@ -114,7 +117,7 @@ public class LayoutLocalServiceWrapper
 			parentLayoutId, classNameId, classPK, nameMap, titleMap,
 			descriptionMap, keywordsMap, robotsMap, type, typeSettings, hidden,
 			system, friendlyURLMap, masterLayoutPageTemplateEntryERC,
-			serviceContext);
+			masterLayoutPageTemplateEntryScopeERC, serviceContext);
 	}
 
 	/**
@@ -381,12 +384,14 @@ public class LayoutLocalServiceWrapper
 			java.util.Map<java.util.Locale, String> nameMap, String type,
 			long classNameId, long classPK,
 			String masterLayoutPageTemplateEntryERC,
+			String masterLayoutPageTemplateEntryScopeERC,
 			ServiceContext serviceContext)
 		throws Exception {
 
 		return _layoutLocalService.convertEmptyLayout(
 			userId, plid, nameMap, type, classNameId, classPK,
-			masterLayoutPageTemplateEntryERC, serviceContext);
+			masterLayoutPageTemplateEntryERC,
+			masterLayoutPageTemplateEntryScopeERC, serviceContext);
 	}
 
 	@Override
@@ -1674,19 +1679,6 @@ public class LayoutLocalServiceWrapper
 	@Override
 	public java.util.List<Layout> search(
 			long groupId, boolean privateLayout, String keywords,
-			boolean searchOnlyByTitle, String[] types, int start, int end,
-			com.liferay.portal.kernel.util.OrderByComparator<Layout>
-				orderByComparator)
-		throws com.liferay.portal.kernel.exception.PortalException {
-
-		return _layoutLocalService.search(
-			groupId, privateLayout, keywords, searchOnlyByTitle, types, start,
-			end, orderByComparator);
-	}
-
-	@Override
-	public java.util.List<Layout> search(
-			long groupId, boolean privateLayout, String keywords,
 			boolean searchOnlyByTitle, String[] types, int[] statuses,
 			int start, int end,
 			com.liferay.portal.kernel.util.OrderByComparator<Layout>
@@ -1723,16 +1715,6 @@ public class LayoutLocalServiceWrapper
 		return _layoutLocalService.search(
 			groupId, userId, privateLayout, keywords, searchOnlyByTitle, types,
 			statuses, start, end, orderByComparator);
-	}
-
-	@Override
-	public int searchCount(
-			com.liferay.portal.kernel.model.Group group, boolean privateLayout,
-			String keywords, boolean searchOnlyByTitle, String[] types)
-		throws com.liferay.portal.kernel.exception.PortalException {
-
-		return _layoutLocalService.searchCount(
-			group, privateLayout, keywords, searchOnlyByTitle, types);
 	}
 
 	@Override
@@ -1920,6 +1902,8 @@ public class LayoutLocalServiceWrapper
 	 code of the layout's new favicon
 	 * @param masterLayoutPageTemplateEntryERC the external reference code of
 	 the master layout page template entry
+	 * @param masterLayoutPageTemplateEntryScopeERC the scope external
+	 reference code of the master layout page template entry
 	 * @param serviceContext the service context to be applied. Can set the
 	 modification date and expando bridge attributes for the layout.
 	 For layouts that are linked to a layout prototype, attributes
@@ -1947,6 +1931,7 @@ public class LayoutLocalServiceWrapper
 			String styleBookEntryScopeERC, String faviconFileEntryERC,
 			String faviconFileEntryScopeERC,
 			String masterLayoutPageTemplateEntryERC,
+			String masterLayoutPageTemplateEntryScopeERC,
 			ServiceContext serviceContext)
 		throws com.liferay.portal.kernel.exception.PortalException {
 
@@ -1956,7 +1941,7 @@ public class LayoutLocalServiceWrapper
 			friendlyURLMap, hasIconImage, iconBytes, styleBookEntryERC,
 			styleBookEntryScopeERC, faviconFileEntryERC,
 			faviconFileEntryScopeERC, masterLayoutPageTemplateEntryERC,
-			serviceContext);
+			masterLayoutPageTemplateEntryScopeERC, serviceContext);
 	}
 
 	@Override
@@ -1966,14 +1951,16 @@ public class LayoutLocalServiceWrapper
 			String colorSchemeId, String styleBookEntryERC,
 			String styleBookEntryScopeERC, String css,
 			String faviconFileEntryERC, String faviconFileEntryScopeERC,
-			String masterLayoutPageTemplateEntryERC)
+			String masterLayoutPageTemplateEntryERC,
+			String masterLayoutPageTemplateEntryScopeERC)
 		throws com.liferay.portal.kernel.exception.PortalException {
 
 		return _layoutLocalService.updateLayout(
 			groupId, privateLayout, layoutId, typeSettings, iconBytes, themeId,
 			colorSchemeId, styleBookEntryERC, styleBookEntryScopeERC, css,
 			faviconFileEntryERC, faviconFileEntryScopeERC,
-			masterLayoutPageTemplateEntryERC);
+			masterLayoutPageTemplateEntryERC,
+			masterLayoutPageTemplateEntryScopeERC);
 	}
 
 	@Override
@@ -2017,28 +2004,6 @@ public class LayoutLocalServiceWrapper
 		return _layoutLocalService.updateMasterLayoutPageTemplateEntry(
 			groupId, privateLayout, layoutId, masterLayoutPageTemplateEntryERC,
 			masterLayoutPageTemplateEntryScopeERC);
-	}
-
-	/**
-	 * Updates the layout replacing its master layout page template entry
-	 * external reference code
-	 *
-	 * @param groupId the primary key of the group
-	 * @param privateLayout whether the layout is private to the group
-	 * @param layoutId the layout ID of the layout
-	 * @param masterLayoutPageTemplateEntryERC the external reference code of
-	 the master layout page template entry
-	 * @return the updated layout
-	 * @throws PortalException if a portal exception occurred
-	 */
-	@Override
-	public Layout updateMasterLayoutPageTemplateEntryERC(
-			long groupId, boolean privateLayout, long layoutId,
-			String masterLayoutPageTemplateEntryERC)
-		throws com.liferay.portal.kernel.exception.PortalException {
-
-		return _layoutLocalService.updateMasterLayoutPageTemplateEntryERC(
-			groupId, privateLayout, layoutId, masterLayoutPageTemplateEntryERC);
 	}
 
 	/**
@@ -2341,4 +2306,4 @@ public class LayoutLocalServiceWrapper
 	private LayoutLocalService _layoutLocalService;
 
 }
-// LIFERAY-SERVICE-BUILDER-HASH:1170160202
+// LIFERAY-SERVICE-BUILDER-HASH:949043646

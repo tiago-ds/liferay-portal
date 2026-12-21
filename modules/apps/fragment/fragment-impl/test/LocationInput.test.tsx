@@ -57,6 +57,11 @@ jest.mock('@liferay/object-js-components-web', () => ({
 			{children}
 		</div>
 	),
+	MAP_PROVIDER: {
+		googleMaps: 'GoogleMaps',
+		openStreetMap: 'OpenStreetMap',
+	},
+	parseLocationValue: (value?: string) => (value ? JSON.parse(value) : null),
 	stringifyLocationValue: (locationValue: object) =>
 		JSON.stringify(locationValue),
 }));
@@ -160,6 +165,10 @@ describe('LocationInput', () => {
 		(Liferay.on as jest.Mock).mockClear();
 	});
 
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
 	describe('Value', () => {
 		it('submits the picked location as the Objects JSON string', async () => {
 			renderLocationInput({mapProviderKey: 'OpenStreetMap'});
@@ -218,6 +227,22 @@ describe('LocationInput', () => {
 				'data-placeholder',
 				'Search an address'
 			);
+		});
+
+		it('shows the address below the map when it is displayed', async () => {
+			renderLocationInput({displayAddress: true, value: MADRID});
+
+			expect(screen.getByText('Madrid')).toBeInTheDocument();
+
+			await userEvent.click(getPicker());
+
+			expect(screen.getByText('Barcelona')).toBeInTheDocument();
+		});
+
+		it('shows no address below the map when it is not displayed', () => {
+			renderLocationInput({displayAddress: false, value: MADRID});
+
+			expect(screen.queryByText('Madrid')).not.toBeInTheDocument();
 		});
 
 		it('moves the unlocalized icon next to the address input', () => {
@@ -289,6 +314,20 @@ describe('LocationInput', () => {
 			);
 		});
 
+		it('leaves no room for the unlocalized icon on the default language', () => {
+			renderLocationInput();
+
+			const slot = document.getElementById(
+				`${NAMESPACE}-unlocalized-info`
+			)!.parentElement;
+
+			expect(slot).toHaveClass('d-none');
+
+			fireLocalizationEvent('localeChanged', {languageId: 'es_ES'});
+
+			expect(slot).not.toHaveClass('d-none');
+		});
+
 		it('locks the picker without fading it on a read only language', () => {
 			renderLocationInput({unlocalizedFieldsState: 'read-only'});
 
@@ -297,6 +336,17 @@ describe('LocationInput', () => {
 			expect(getPicker()).toBeDisabled();
 			expect(getContent()).toHaveClass('location-input--locked');
 			expect(getContent()).not.toHaveClass('location-input--disabled');
+		});
+
+		it('locks the picker when the page opens on a language other than the default', () => {
+			jest.spyOn(Liferay.ThemeDisplay, 'getLanguageId').mockReturnValue(
+				'es_ES'
+			);
+
+			renderLocationInput({availableLanguageIds: ['en_US', 'es_ES']});
+
+			expect(getPicker()).toBeDisabled();
+			expect(getContent()).toHaveClass('location-input--locked');
 		});
 
 		it('enables the picker again on the default language', () => {
@@ -318,6 +368,24 @@ describe('LocationInput', () => {
 				value: valueI18n.en_US ?? '',
 				valueI18n,
 			});
+
+		it('shows an auto translation for the language the page opens on', () => {
+			jest.spyOn(Liferay.ThemeDisplay, 'getLanguageId').mockReturnValue(
+				'es_ES'
+			);
+
+			renderLocalized({en_US: escapeQuotes(MADRID)});
+
+			fireLocalizationEvent('autoTranslate', {
+				fields: {[NAME]: BARCELONA},
+				languageId: 'es_ES',
+			});
+
+			expect(getPicker()).toHaveAttribute(
+				'data-serialized-value',
+				BARCELONA
+			);
+		});
 
 		it('falls back to the default language in an untranslated language', () => {
 			renderLocalized({en_US: escapeQuotes(MADRID)});

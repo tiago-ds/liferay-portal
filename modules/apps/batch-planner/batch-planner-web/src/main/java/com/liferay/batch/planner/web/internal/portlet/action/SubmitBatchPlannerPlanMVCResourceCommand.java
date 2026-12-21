@@ -8,12 +8,13 @@ package com.liferay.batch.planner.web.internal.portlet.action;
 import com.liferay.batch.planner.batch.engine.broker.BatchEngineBroker;
 import com.liferay.batch.planner.constants.BatchPlannerPortletKeys;
 import com.liferay.batch.planner.model.BatchPlannerPlan;
-import com.liferay.batch.planner.web.internal.helper.BatchPlannerPlanHelper;
+import com.liferay.batch.planner.web.internal.util.BatchPlannerPlanUtil;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.json.JSONUtil;
 import com.liferay.portal.kernel.portlet.JSONPortletResponseUtil;
 import com.liferay.portal.kernel.portlet.bridges.mvc.BaseTransactionalMVCResourceCommand;
 import com.liferay.portal.kernel.portlet.bridges.mvc.MVCResourceCommand;
+import com.liferay.portal.kernel.security.auth.AuthTokenUtil;
 import com.liferay.portal.kernel.upload.UploadPortletRequest;
 import com.liferay.portal.kernel.util.Constants;
 import com.liferay.portal.kernel.util.ParamUtil;
@@ -51,6 +52,10 @@ public class SubmitBatchPlannerPlanMVCResourceCommand
 			ResourceRequest resourceRequest, ResourceResponse resourceResponse)
 		throws Exception {
 
+		AuthTokenUtil.checkCSRFToken(
+			_portal.getHttpServletRequest(resourceRequest),
+			SubmitBatchPlannerPlanMVCResourceCommand.class.getName());
+
 		String cmd = ParamUtil.getString(resourceRequest, Constants.CMD);
 
 		if (cmd.equals(Constants.EXPORT)) {
@@ -66,7 +71,7 @@ public class SubmitBatchPlannerPlanMVCResourceCommand
 		throws Exception {
 
 		BatchPlannerPlan batchPlannerPlan =
-			_batchPlannerPlanHelper.addExportBatchPlannerPlan(
+			BatchPlannerPlanUtil.addExportBatchPlannerPlan(
 				resourceRequest, null);
 
 		if (batchPlannerPlan.isTemplate()) {
@@ -97,7 +102,7 @@ public class SubmitBatchPlannerPlanMVCResourceCommand
 			URI importFileURI = importFile.toURI();
 
 			BatchPlannerPlan batchPlannerPlan =
-				_batchPlannerPlanHelper.addImportBatchPlannerPlan(
+				BatchPlannerPlanUtil.addImportBatchPlannerPlan(
 					resourceRequest,
 					ParamUtil.getString(resourceRequest, "name"),
 					importFileURI.toString());
@@ -138,9 +143,6 @@ public class SubmitBatchPlannerPlanMVCResourceCommand
 
 	@Reference
 	private BatchEngineBroker _batchEngineBroker;
-
-	@Reference
-	private BatchPlannerPlanHelper _batchPlannerPlanHelper;
 
 	@Reference
 	private com.liferay.portal.kernel.util.File _file;

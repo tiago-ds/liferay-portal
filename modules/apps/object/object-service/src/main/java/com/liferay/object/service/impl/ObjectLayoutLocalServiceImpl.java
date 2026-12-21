@@ -193,20 +193,6 @@ public class ObjectLayoutLocalServiceImpl
 	}
 
 	@Override
-	public List<ObjectLayout> getObjectLayouts(
-		long objectDefinitionId, int start, int end) {
-
-		return objectLayoutPersistence.findByObjectDefinitionId(
-			objectDefinitionId, start, end);
-	}
-
-	@Override
-	public int getObjectLayoutsCount(long objectDefinitionId) {
-		return objectLayoutPersistence.countByObjectDefinitionId(
-			objectDefinitionId);
-	}
-
-	@Override
 	public Map<Long, List<ObjectLayout>> getObjectLayoutsMap(long companyId) {
 		Map<Long, List<ObjectLayout>> objectLayoutsMap = new HashMap<>();
 
@@ -520,24 +506,26 @@ public class ObjectLayoutLocalServiceImpl
 		if (defaultObjectLayout) {
 			Set<Long> objectFieldIds = new HashSet<>();
 
-			ObjectLayoutTab objectLayoutTab = objectLayoutTabs.get(0);
+			if (!objectLayoutTabs.isEmpty()) {
+				ObjectLayoutTab objectLayoutTab = objectLayoutTabs.get(0);
 
-			List<ObjectLayoutBox> objectLayoutBoxes =
-				objectLayoutTab.getObjectLayoutBoxes();
+				List<ObjectLayoutBox> objectLayoutBoxes =
+					objectLayoutTab.getObjectLayoutBoxes();
 
-			for (ObjectLayoutBox objectLayoutBox : objectLayoutBoxes) {
-				List<ObjectLayoutRow> objectLayoutRows =
-					objectLayoutBox.getObjectLayoutRows();
+				for (ObjectLayoutBox objectLayoutBox : objectLayoutBoxes) {
+					List<ObjectLayoutRow> objectLayoutRows =
+						objectLayoutBox.getObjectLayoutRows();
 
-				for (ObjectLayoutRow objectLayoutRow : objectLayoutRows) {
-					List<ObjectLayoutColumn> objectLayoutColumns =
-						objectLayoutRow.getObjectLayoutColumns();
+					for (ObjectLayoutRow objectLayoutRow : objectLayoutRows) {
+						List<ObjectLayoutColumn> objectLayoutColumns =
+							objectLayoutRow.getObjectLayoutColumns();
 
-					for (ObjectLayoutColumn objectLayoutColumn :
-							objectLayoutColumns) {
+						for (ObjectLayoutColumn objectLayoutColumn :
+								objectLayoutColumns) {
 
-						objectFieldIds.add(
-							objectLayoutColumn.getObjectFieldId());
+							objectFieldIds.add(
+								objectLayoutColumn.getObjectFieldId());
+						}
 					}
 				}
 			}

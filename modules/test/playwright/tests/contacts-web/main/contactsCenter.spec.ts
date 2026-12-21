@@ -12,6 +12,8 @@ import {featureFlagsTest} from '../../../fixtures/featureFlagsTest';
 import {isolatedSiteTest} from '../../../fixtures/isolatedSiteTest';
 import {loginTest} from '../../../fixtures/loginTest';
 import {getRandomInt} from '../../../utils/getRandomInt';
+import getRandomString from '../../../utils/getRandomString';
+import {performLoginViaApi, userData} from '../../../utils/performLogin';
 
 export const test = mergeTests(
 	apiHelpersTest,
@@ -22,6 +24,114 @@ export const test = mergeTests(
 	}),
 	isolatedSiteTest,
 	loginTest()
+);
+
+test(
+	'Connection request shows the sender name as text',
+	{tag: '@LPD-119982'},
+	async ({apiHelpers, contactsCenterPage, page, site}) => {
+		await contactsCenterPage.createPage(apiHelpers, site.id, {
+			title: 'contacts-center',
+		});
+
+		const givenName = `<i class="lpd-119982">${getRandomInt()}</i>`;
+
+		const userAccount = await apiHelpers.headlessAdminUser.postUserAccount({
+			givenName,
+		});
+
+		userData[userAccount.alternateName] = {
+			name: givenName,
+			password: 'test',
+			surname: userAccount.familyName,
+		};
+
+		await test.step('Send a connection request to the administrator', async () => {
+			try {
+				await performLoginViaApi({
+					page,
+					screenName: userAccount.alternateName,
+				});
+
+				await page.goto(`/web/${site.name}/contacts-center`);
+
+				await contactsCenterPage.contactListItem('Test, Test').click();
+				await Promise.all([
+					page.waitForResponse((response) =>
+						response.url().includes('requestSocialRelation')
+					),
+					contactsCenterPage.connectButton.click(),
+				]);
+			}
+			finally {
+				await performLoginViaApi({page, screenName: 'test'});
+			}
+		});
+
+		await test.step('Check the request list as the administrator', async () => {
+			await contactsCenterPage.goToConnectionRequests(site.name);
+
+			await expect(
+				contactsCenterPage.connectionRequestTitle
+			).toContainText(givenName);
+			await expect(
+				contactsCenterPage.connectionRequestTitle.locator('.lpd-119982')
+			).toHaveCount(0);
+		});
+	}
+);
+
+test(
+	'Site filter does not count the members of a site the user is not in',
+	{tag: '@LPD-121203'},
+	async ({apiHelpers, contactsCenterPage, page, site}) => {
+		await contactsCenterPage.createPage(apiHelpers, site.id, {
+			title: 'contacts-center',
+		});
+
+		const privateSite = await apiHelpers.headlessAdminSite.postSite({
+			membershipType: 'private',
+			name: getRandomString(),
+		});
+
+		const memberUserAccount =
+			await apiHelpers.headlessAdminUser.postUserAccount();
+
+		await apiHelpers.jsonWebServicesUser.addGroupUsers(
+			String(privateSite.id),
+			[String(memberUserAccount.id)]
+		);
+
+		const userAccount =
+			await apiHelpers.headlessAdminUser.postUserAccount();
+
+		userData[userAccount.alternateName] = {
+			name: userAccount.givenName,
+			password: 'test',
+			surname: userAccount.familyName,
+		};
+
+		try {
+			await performLoginViaApi({
+				page,
+				screenName: userAccount.alternateName,
+			});
+
+			await contactsCenterPage.goTo(site.name, `group_${getRandomInt()}`);
+
+			const allUsersCountText =
+				await contactsCenterPage.allUsersCount.textContent();
+
+			await contactsCenterPage.goTo(site.name, `group_${privateSite.id}`);
+
+			await expect(contactsCenterPage.allUsersCount).toHaveText(
+				allUsersCountText
+			);
+		}
+		finally {
+			await performLoginViaApi({page, screenName: 'test'});
+		}
+	}
 );
 
 test(

@@ -18,7 +18,6 @@ import com.liferay.portal.kernel.json.JSONFactoryUtil;
 import com.liferay.portal.kernel.json.JSONUtil;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
-import com.liferay.portal.kernel.service.UserService;
 import com.liferay.portal.kernel.test.performance.PerformanceTimer;
 import com.liferay.portal.kernel.test.randomizerbumpers.UniqueStringRandomizerBumper;
 import com.liferay.portal.kernel.test.util.HTTPTestUtil;
@@ -405,9 +404,6 @@ public class ExportImportTaskResourcePerformanceTest {
 	private BatchEngineTaskItemDelegateRegistry
 		_batchEngineTaskItemDelegateRegistry;
 
-	@Inject
-	private UserService _userService;
-
 	private class TestEntityPerformanceTimer extends PerformanceTimer {
 
 		public TestEntityPerformanceTimer(
@@ -456,7 +452,7 @@ public class ExportImportTaskResourcePerformanceTest {
 			_count = count;
 		}
 
-		private int _count;
+		private final int _count;
 
 	}
 

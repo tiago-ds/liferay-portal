@@ -631,15 +631,15 @@ public class ObjectDefinitionResourceImpl
 		long accountEntryRestrictedObjectFieldId = 0;
 
 		com.liferay.object.model.ObjectField
-			accountEntryRestrictedServiceBuilderObjectField =
+			serviceBuilderAccountEntryRestrictedObjectField =
 				_objectFieldLocalService.fetchObjectField(
 					objectDefinitionId,
 					objectDefinition.
 						getAccountEntryRestrictedObjectFieldName());
 
-		if (accountEntryRestrictedServiceBuilderObjectField != null) {
+		if (serviceBuilderAccountEntryRestrictedObjectField != null) {
 			accountEntryRestrictedObjectFieldId =
-				accountEntryRestrictedServiceBuilderObjectField.
+				serviceBuilderAccountEntryRestrictedObjectField.
 					getObjectFieldId();
 		}
 
@@ -886,8 +886,7 @@ public class ObjectDefinitionResourceImpl
 		for (com.liferay.object.model.ObjectField serviceBuilderObjectField :
 				serviceBuilderObjectFields) {
 
-			if (Objects.equals(
-					serviceBuilderObjectField.getBusinessType(),
+			if (serviceBuilderObjectField.compareBusinessType(
 					ObjectFieldConstants.BUSINESS_TYPE_RELATIONSHIP)) {
 
 				continue;
@@ -897,15 +896,15 @@ public class ObjectDefinitionResourceImpl
 				serviceBuilderObjectField);
 		}
 
-		com.liferay.object.model.ObjectField titleServiceBuilderObjectField =
+		com.liferay.object.model.ObjectField serviceBuilderTitleObjectField =
 			_objectFieldLocalService.fetchObjectField(
 				objectDefinitionId, objectDefinition.getTitleObjectFieldName());
 
-		if (titleServiceBuilderObjectField != null) {
+		if (serviceBuilderTitleObjectField != null) {
 			serviceBuilderObjectDefinition =
 				_objectDefinitionService.updateTitleObjectFieldId(
 					serviceBuilderObjectDefinition.getObjectDefinitionId(),
-					titleServiceBuilderObjectField.getObjectFieldId());
+					serviceBuilderTitleObjectField.getObjectFieldId());
 		}
 
 		Set<String> deleteObjectActionsERCs = SetUtil.asymmetricDifference(

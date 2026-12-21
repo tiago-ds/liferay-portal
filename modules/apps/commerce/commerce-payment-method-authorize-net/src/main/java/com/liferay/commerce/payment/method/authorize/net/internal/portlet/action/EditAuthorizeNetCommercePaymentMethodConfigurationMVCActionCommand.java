@@ -11,15 +11,21 @@ import com.liferay.commerce.product.model.CommerceChannel;
 import com.liferay.commerce.product.service.CommerceChannelService;
 import com.liferay.portal.kernel.portlet.bridges.mvc.BaseMVCActionCommand;
 import com.liferay.portal.kernel.portlet.bridges.mvc.MVCActionCommand;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
+import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
+import com.liferay.portal.kernel.security.permission.resource.ModelResourcePermission;
 import com.liferay.portal.kernel.settings.FallbackKeysSettingsUtil;
 import com.liferay.portal.kernel.settings.GroupServiceSettingsLocator;
 import com.liferay.portal.kernel.settings.ModifiableSettings;
 import com.liferay.portal.kernel.settings.Settings;
 import com.liferay.portal.kernel.util.Constants;
 import com.liferay.portal.kernel.util.ParamUtil;
+import com.liferay.portal.kernel.util.Portal;
 
 import jakarta.portlet.ActionRequest;
 import jakarta.portlet.ActionResponse;
+
+import java.util.Objects;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -57,6 +63,10 @@ public class EditAuthorizeNetCommercePaymentMethodConfigurationMVCActionCommand
 
 		CommerceChannel commerceChannel =
 			_commerceChannelService.getCommerceChannel(commerceChannelId);
+
+		_commerceChannelModelResourcePermission.check(
+			PermissionThreadLocal.getPermissionChecker(), commerceChannel,
+			ActionKeys.UPDATE);
 
 		Settings settings = FallbackKeysSettingsUtil.getSettings(
 			new GroupServiceSettingsLocator(
@@ -105,15 +115,25 @@ public class EditAuthorizeNetCommercePaymentMethodConfigurationMVCActionCommand
 		String signatureKey = ParamUtil.getString(
 			actionRequest, "settings--signatureKey--");
 
-		modifiableSettings.setValue("signatureKey", signatureKey);
+		if (!Objects.equals(signatureKey, Portal.TEMP_OBFUSCATION_VALUE)) {
+			modifiableSettings.setValue("signatureKey", signatureKey);
+		}
 
 		String transactionKey = ParamUtil.getString(
 			actionRequest, "settings--transactionKey--");
 
-		modifiableSettings.setValue("transactionKey", transactionKey);
+		if (!Objects.equals(transactionKey, Portal.TEMP_OBFUSCATION_VALUE)) {
+			modifiableSettings.setValue("transactionKey", transactionKey);
+		}
 
 		modifiableSettings.store();
 	}
+
+	@Reference(
+		target = "(model.class.name=com.liferay.commerce.product.model.CommerceChannel)"
+	)
+	private ModelResourcePermission<CommerceChannel>
+		_commerceChannelModelResourcePermission;
 
 	@Reference
 	private CommerceChannelService _commerceChannelService;

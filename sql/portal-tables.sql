@@ -878,6 +878,7 @@ create table MembershipRequest (
 	companyId LONG,
 	userId LONG,
 	createDate DATE null,
+	answeredMembershipRequestId LONG,
 	comments STRING null,
 	replyComments STRING null,
 	replyDate DATE null,
@@ -1321,19 +1322,6 @@ create table SocialActivity (
 	extraData STRING null,
 	receiverUserId LONG,
 	primary key (activityId, ctCollectionId)
-);
-
-create table SocialActivityAchievement (
-	mvccVersion LONG default 0 not null,
-	ctCollectionId LONG default 0 not null,
-	activityAchievementId LONG not null,
-	groupId LONG,
-	companyId LONG,
-	userId LONG,
-	createDate LONG,
-	name VARCHAR(75) null,
-	firstInGroup BOOLEAN,
-	primary key (activityAchievementId, ctCollectionId)
 );
 
 create table SocialActivityCounter (

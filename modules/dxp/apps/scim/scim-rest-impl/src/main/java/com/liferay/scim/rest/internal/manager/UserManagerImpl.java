@@ -67,9 +67,9 @@ import com.liferay.portal.kernel.service.permission.UserPermissionUtil;
 import com.liferay.portal.kernel.transaction.Propagation;
 import com.liferay.portal.kernel.transaction.TransactionConfig;
 import com.liferay.portal.kernel.transaction.TransactionInvokerUtil;
-import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.CalendarFactoryUtil;
 import com.liferay.portal.kernel.util.GetterUtil;
+import com.liferay.portal.kernel.util.SetUtil;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.kernel.util.UnicodeProperties;
 import com.liferay.portal.kernel.util.Validator;
@@ -567,15 +567,12 @@ public class UserManagerImpl implements UserManager {
 			"scimDisplayName", portalUser, false, scimUser.getDisplayName());
 		_addOrUpdateExpandoValue(
 			"scimEntitlements", portalUser, true,
-			ArrayUtil.toString(
-				scimUser.getEntitlements(), StringPool.BLANK,
-				StringPool.NEW_LINE));
+			StringUtil.merge(scimUser.getEntitlements(), StringPool.NEW_LINE));
 		_addOrUpdateExpandoValue(
 			"scimNickName", portalUser, false, scimUser.getNickName());
 		_addOrUpdateExpandoValue(
 			"scimPhotos", portalUser, true,
-			ArrayUtil.toString(
-				scimUser.getPhotos(), StringPool.BLANK, StringPool.NEW_LINE));
+			StringUtil.merge(scimUser.getPhotos(), StringPool.NEW_LINE));
 		_addOrUpdateExpandoValue(
 			"scimPreferredLanguage", portalUser, false,
 			scimUser.getPreferredLanguage());
@@ -583,9 +580,8 @@ public class UserManagerImpl implements UserManager {
 			"scimUserType", portalUser, false, scimUser.getUserType());
 		_addOrUpdateExpandoValue(
 			"scimX509Certificates", portalUser, true,
-			ArrayUtil.toString(
-				scimUser.getX509Certificates(), StringPool.BLANK,
-				StringPool.NEW_LINE));
+			StringUtil.merge(
+				scimUser.getX509Certificates(), StringPool.NEW_LINE));
 
 		_addressLocalService.deleteAddresses(
 			portalUser.getCompanyId(), Contact.class.getName(),
@@ -1361,7 +1357,7 @@ public class UserManagerImpl implements UserManager {
 		}
 
 		if (portalUser.isActive() != scimUser.isActive()) {
-			portalUser = _userLocalService.updateStatus(
+			portalUser = _userService.updateStatus(
 				portalUser.getUserId(),
 				scimUser.isActive() ? WorkflowConstants.STATUS_APPROVED :
 					WorkflowConstants.STATUS_INACTIVE,
@@ -1390,27 +1386,33 @@ public class UserManagerImpl implements UserManager {
 		String userGroupScimClientId = _getScimClientId(
 			UserGroup.class.getName(), userGroupId, companyId);
 
-		_userLocalService.setUserGroupUsers(
-			userGroupId,
-			TransformUtil.transformToLongArray(
-				group.getMembers(),
-				userId -> {
-					if (portalUserIds.contains(GetterUtil.getLong(userId))) {
-						return GetterUtil.getLong(userId);
-					}
-
-					String userScimClientId = _getScimClientId(
-						com.liferay.portal.kernel.model.User.class.getName(),
-						GetterUtil.getLong(userId), companyId);
-
-					if (!Objects.equals(
-							userGroupScimClientId, userScimClientId)) {
-
-						return null;
-					}
-
+		long[] userIds = TransformUtil.transformToLongArray(
+			group.getMembers(),
+			userId -> {
+				if (portalUserIds.contains(GetterUtil.getLong(userId))) {
 					return GetterUtil.getLong(userId);
-				}));
+				}
+
+				String userScimClientId = _getScimClientId(
+					com.liferay.portal.kernel.model.User.class.getName(),
+					GetterUtil.getLong(userId), companyId);
+
+				if (!Objects.equals(userGroupScimClientId, userScimClientId)) {
+					return null;
+				}
+
+				return GetterUtil.getLong(userId);
+			});
+
+		if (Objects.equals(
+				SetUtil.fromArray(userIds),
+				SetUtil.fromArray(
+					_userGroupLocalService.getUserPrimaryKeys(userGroupId)))) {
+
+			return;
+		}
+
+		_userService.setUserGroupUsers(userGroupId, userIds);
 	}
 
 	private void _validate(Node node, String... fieldNames)

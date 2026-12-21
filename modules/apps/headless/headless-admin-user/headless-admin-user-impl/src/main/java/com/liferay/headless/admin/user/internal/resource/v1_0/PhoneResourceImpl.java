@@ -12,6 +12,7 @@ import com.liferay.headless.admin.user.dto.v1_0.Phone;
 import com.liferay.headless.admin.user.dto.v1_0.UserAccount;
 import com.liferay.headless.admin.user.internal.dto.v1_0.converter.constants.DTOConverterConstants;
 import com.liferay.headless.admin.user.internal.dto.v1_0.util.PhoneUtil;
+import com.liferay.headless.admin.user.internal.util.v1_0.OrganizationUtil;
 import com.liferay.headless.admin.user.resource.v1_0.PhoneResource;
 import com.liferay.portal.kernel.model.Contact;
 import com.liferay.portal.kernel.model.ListType;
@@ -102,8 +103,8 @@ public class PhoneResourceImpl extends BasePhoneResourceImpl {
 	public Page<Phone> getOrganizationPhonesPage(String organizationId)
 		throws Exception {
 
-		Organization organization = _organizationResourceDTOConverter.getObject(
-			organizationId);
+		Organization organization = OrganizationUtil.getOrganization(
+			_organizationResourceDTOConverter, organizationId);
 
 		return Page.of(
 			transform(
@@ -184,18 +185,18 @@ public class PhoneResourceImpl extends BasePhoneResourceImpl {
 					serviceBuilderPhone.getClassPK());
 
 			for (com.liferay.portal.kernel.model.Phone
-					currentServiceBuilderPhone : serviceBuilderPhones) {
+					serviceBuilderCurrentPhone : serviceBuilderPhones) {
 
 				if ((serviceBuilderPhones.size() == 1) ||
-					(currentServiceBuilderPhone.getPhoneId() !=
+					(serviceBuilderCurrentPhone.getPhoneId() !=
 						serviceBuilderPhone.getPhoneId())) {
 
 					_phoneService.updatePhone(
-						currentServiceBuilderPhone.getExternalReferenceCode(),
-						currentServiceBuilderPhone.getPhoneId(),
-						currentServiceBuilderPhone.getNumber(),
-						currentServiceBuilderPhone.getExtension(),
-						currentServiceBuilderPhone.getListTypeId(), true);
+						serviceBuilderCurrentPhone.getExternalReferenceCode(),
+						serviceBuilderCurrentPhone.getPhoneId(),
+						serviceBuilderCurrentPhone.getNumber(),
+						serviceBuilderCurrentPhone.getExtension(),
+						serviceBuilderCurrentPhone.getListTypeId(), true);
 
 					break;
 				}

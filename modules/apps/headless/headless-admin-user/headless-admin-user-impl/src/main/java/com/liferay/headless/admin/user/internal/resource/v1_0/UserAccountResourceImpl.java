@@ -37,6 +37,7 @@ import com.liferay.headless.admin.user.internal.dto.v1_0.util.ServiceBuilderList
 import com.liferay.headless.admin.user.internal.dto.v1_0.util.ServiceBuilderPhoneUtil;
 import com.liferay.headless.admin.user.internal.dto.v1_0.util.ServiceBuilderWebsiteUtil;
 import com.liferay.headless.admin.user.internal.odata.entity.v1_0.UserAccountEntityModel;
+import com.liferay.headless.admin.user.internal.util.v1_0.OrganizationUtil;
 import com.liferay.headless.admin.user.resource.v1_0.AccountRoleResource;
 import com.liferay.headless.admin.user.resource.v1_0.UserAccountResource;
 import com.liferay.headless.common.spi.odata.entity.EntityFieldsUtil;
@@ -72,6 +73,7 @@ import com.liferay.portal.kernel.search.filter.BooleanFilter;
 import com.liferay.portal.kernel.search.filter.Filter;
 import com.liferay.portal.kernel.search.filter.TermFilter;
 import com.liferay.portal.kernel.security.auth.Authenticator;
+import com.liferay.portal.kernel.security.auth.PrincipalException;
 import com.liferay.portal.kernel.security.ldap.LDAPSettingsUtil;
 import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.security.permission.PermissionChecker;
@@ -395,13 +397,15 @@ public class UserAccountResourceImpl extends BaseUserAccountResourceImpl {
 			Filter filter, Pagination pagination, Sort[] sorts)
 		throws Exception {
 
+		Organization organization = OrganizationUtil.getOrganization(
+			_organizationResourceDTOConverter, organizationId);
+
 		return _getUserAccountsPage(
 			_getModelActions(
 				Collections.singletonMap(
 					ActionKeys.MANAGE_USERS,
 					new String[] {"getOrganizationUserAccountsPage"}),
-				DTOConverterUtil.getModelPrimaryKey(
-					_organizationOrganizationDTOConverter, organizationId),
+				organization.getOrganizationId(),
 				_organizationModelResourcePermission),
 			booleanQuery -> {
 				BooleanFilter booleanFilter =
@@ -410,10 +414,7 @@ public class UserAccountResourceImpl extends BaseUserAccountResourceImpl {
 				booleanFilter.add(
 					new TermFilter(
 						"organizationIds",
-						String.valueOf(
-							DTOConverterUtil.getModelPrimaryKey(
-								_organizationOrganizationDTOConverter,
-								organizationId))),
+						String.valueOf(organization.getOrganizationId())),
 					BooleanClauseOccur.MUST);
 			},
 			filter, search, pagination, sorts, null);
@@ -1021,127 +1022,15 @@ public class UserAccountResourceImpl extends BaseUserAccountResourceImpl {
 			String captchaAnswer, String captchaToken, UserAccount userAccount)
 		throws Exception {
 
-		User user = null;
+		PermissionChecker permissionChecker =
+			PermissionThreadLocal.getPermissionChecker();
 
-		boolean autoPassword = false;
-		String password = userAccount.getPassword();
-
-		if (Validator.isNull(password)) {
-			autoPassword = true;
+		try {
+			return _postUserAccount(captchaAnswer, captchaToken, userAccount);
 		}
-
-		ServiceContext serviceContext = ServiceContextFactory.getInstance(
-			contextHttpServletRequest);
-
-		serviceContext.setExpandoBridgeAttributes(
-			CustomFieldsUtil.toMap(
-				User.class.getName(), contextCompany.getCompanyId(),
-				userAccount.getCustomFields(),
-				contextAcceptLanguage.getPreferredLocale()));
-
-		if (Validator.isNull(serviceContext.getPathMain()) ||
-			Validator.isNull(serviceContext.getPortalURL())) {
-
-			Company company = _companyService.getCompanyById(
-				contextCompany.getCompanyId());
-
-			serviceContext.setPathMain(Portal.PATH_MAIN);
-			serviceContext.setPortalURL(company.getPortalURL(0));
+		finally {
+			PermissionThreadLocal.setPermissionChecker(permissionChecker);
 		}
-
-		if (contextUser.isGuestUser()) {
-			if (_captchaSettings.isCreateAccountCaptchaEnabled()) {
-				try {
-					_captchaResource.setContextCompany(contextCompany);
-					_captchaResource.setContextUser(contextUser);
-
-					_captchaResource.postCaptchaResponse(
-						new Captcha() {
-							{
-								setAnswer(() -> captchaAnswer);
-								setToken(() -> captchaToken);
-							}
-						});
-				}
-				catch (Exception exception) {
-					throw new CaptchaException(exception);
-				}
-			}
-
-			user = _userService.addUserWithWorkflow(
-				contextCompany.getCompanyId(), autoPassword, password, password,
-				false, userAccount.getAlternateName(),
-				userAccount.getEmailAddress(), _getLocale(userAccount),
-				userAccount.getGivenName(), userAccount.getAdditionalName(),
-				userAccount.getFamilyName(), _getPrefixId(null, userAccount),
-				_getSuffixId(null, userAccount),
-				_isMale(true, userAccount.getGender()),
-				_getBirthdayMonth(Calendar.JANUARY, userAccount),
-				_getBirthdayDay(1, userAccount),
-				_getBirthdayYear(1977, userAccount), userAccount.getJobTitle(),
-				new long[0], new long[0], new long[0], new long[0], true,
-				serviceContext);
-
-			PermissionThreadLocal.setPermissionChecker(
-				_permissionCheckerFactory.create(user));
-
-			UsersAdminUtil.updateAddresses(
-				Contact.class.getName(), user.getContactId(),
-				_getAddresses(null, userAccount),
-				ListTypeConstants.CONTACT_ADDRESS);
-			UsersAdminUtil.updateEmailAddresses(
-				Contact.class.getName(), user.getContactId(),
-				_getServiceBuilderEmailAddresses(null, userAccount));
-			UsersAdminUtil.updatePhones(
-				Contact.class.getName(), user.getContactId(),
-				_getServiceBuilderPhones(null, userAccount));
-			UsersAdminUtil.updateWebsites(
-				Contact.class.getName(), user.getContactId(),
-				_getWebsites(null, userAccount));
-		}
-		else {
-			user = _userService.addUserWithWorkflow(
-				contextCompany.getCompanyId(), autoPassword, password, password,
-				false, userAccount.getAlternateName(),
-				userAccount.getEmailAddress(), _getLocale(userAccount),
-				userAccount.getGivenName(), userAccount.getAdditionalName(),
-				userAccount.getFamilyName(), _getPrefixId(null, userAccount),
-				_getSuffixId(null, userAccount),
-				_isMale(true, userAccount.getGender()),
-				_getBirthdayMonth(Calendar.JANUARY, userAccount),
-				_getBirthdayDay(1, userAccount),
-				_getBirthdayYear(1977, userAccount), userAccount.getJobTitle(),
-				new long[0], new long[0], new long[0], new long[0],
-				_getAddresses(null, userAccount),
-				_getServiceBuilderEmailAddresses(null, userAccount),
-				_getServiceBuilderPhones(null, userAccount),
-				_getWebsites(null, userAccount), Collections.emptyList(), true,
-				serviceContext);
-		}
-
-		user = _userService.updateExternalReferenceCode(
-			user, userAccount.getExternalReferenceCode());
-		user = _userService.updatePortrait(
-			user.getUserId(), _getPortraitBytes(false, null, userAccount));
-
-		UserAccountContactInformation userAccountContactInformation =
-			userAccount.getUserAccountContactInformation();
-
-		if (userAccountContactInformation != null) {
-			Contact contact = user.getContact();
-
-			contact.setSmsSn(userAccountContactInformation.getSms());
-			contact.setFacebookSn(userAccountContactInformation.getFacebook());
-			contact.setJabberSn(userAccountContactInformation.getJabber());
-			contact.setSkypeSn(userAccountContactInformation.getSkype());
-			contact.setTwitterSn(userAccountContactInformation.getTwitter());
-
-			_contactLocalService.updateContact(contact);
-
-			user = _userService.getUserById(user.getUserId());
-		}
-
-		return _toUserAccount(user);
 	}
 
 	@Override
@@ -1820,6 +1709,139 @@ public class UserAccountResourceImpl extends BaseUserAccountResourceImpl {
 		return false;
 	}
 
+	private UserAccount _postUserAccount(
+			String captchaAnswer, String captchaToken, UserAccount userAccount)
+		throws Exception {
+
+		User user = null;
+
+		boolean autoPassword = false;
+		String password = userAccount.getPassword();
+
+		if (Validator.isNull(password)) {
+			autoPassword = true;
+		}
+
+		ServiceContext serviceContext = ServiceContextFactory.getInstance(
+			contextHttpServletRequest);
+
+		serviceContext.setExpandoBridgeAttributes(
+			CustomFieldsUtil.toMap(
+				User.class.getName(), contextCompany.getCompanyId(),
+				userAccount.getCustomFields(),
+				contextAcceptLanguage.getPreferredLocale()));
+
+		if (Validator.isNull(serviceContext.getPathMain()) ||
+			Validator.isNull(serviceContext.getPortalURL())) {
+
+			Company company = _companyService.getCompanyById(
+				contextCompany.getCompanyId());
+
+			serviceContext.setPathMain(Portal.PATH_MAIN);
+			serviceContext.setPortalURL(company.getPortalURL(0));
+		}
+
+		if (contextUser.isGuestUser()) {
+			if (!contextCompany.isStrangers()) {
+				throw new PrincipalException.MustBeEnabled(
+					contextCompany.getCompanyId(),
+					PropsKeys.COMPANY_SECURITY_STRANGERS);
+			}
+
+			if (_captchaSettings.isCreateAccountCaptchaEnabled()) {
+				try {
+					_captchaResource.setContextCompany(contextCompany);
+					_captchaResource.setContextUser(contextUser);
+
+					_captchaResource.postCaptchaResponse(
+						new Captcha() {
+							{
+								setAnswer(() -> captchaAnswer);
+								setToken(() -> captchaToken);
+							}
+						});
+				}
+				catch (Exception exception) {
+					throw new CaptchaException(exception);
+				}
+			}
+
+			user = _userService.addUserWithWorkflow(
+				contextCompany.getCompanyId(), autoPassword, password, password,
+				false, userAccount.getAlternateName(),
+				userAccount.getEmailAddress(), _getLocale(userAccount),
+				userAccount.getGivenName(), userAccount.getAdditionalName(),
+				userAccount.getFamilyName(), _getPrefixId(null, userAccount),
+				_getSuffixId(null, userAccount),
+				_isMale(true, userAccount.getGender()),
+				_getBirthdayMonth(Calendar.JANUARY, userAccount),
+				_getBirthdayDay(1, userAccount),
+				_getBirthdayYear(1977, userAccount), userAccount.getJobTitle(),
+				new long[0], new long[0], new long[0], new long[0], true,
+				serviceContext);
+
+			PermissionThreadLocal.setPermissionChecker(
+				_permissionCheckerFactory.create(user));
+
+			UsersAdminUtil.updateAddresses(
+				Contact.class.getName(), user.getContactId(),
+				_getAddresses(null, userAccount),
+				ListTypeConstants.CONTACT_ADDRESS);
+			UsersAdminUtil.updateEmailAddresses(
+				Contact.class.getName(), user.getContactId(),
+				_getServiceBuilderEmailAddresses(null, userAccount));
+			UsersAdminUtil.updatePhones(
+				Contact.class.getName(), user.getContactId(),
+				_getServiceBuilderPhones(null, userAccount));
+			UsersAdminUtil.updateWebsites(
+				Contact.class.getName(), user.getContactId(),
+				_getWebsites(null, userAccount));
+		}
+		else {
+			user = _userService.addUserWithWorkflow(
+				contextCompany.getCompanyId(), autoPassword, password, password,
+				false, userAccount.getAlternateName(),
+				userAccount.getEmailAddress(), _getLocale(userAccount),
+				userAccount.getGivenName(), userAccount.getAdditionalName(),
+				userAccount.getFamilyName(), _getPrefixId(null, userAccount),
+				_getSuffixId(null, userAccount),
+				_isMale(true, userAccount.getGender()),
+				_getBirthdayMonth(Calendar.JANUARY, userAccount),
+				_getBirthdayDay(1, userAccount),
+				_getBirthdayYear(1977, userAccount), userAccount.getJobTitle(),
+				new long[0], new long[0], new long[0], new long[0],
+				_getAddresses(null, userAccount),
+				_getServiceBuilderEmailAddresses(null, userAccount),
+				_getServiceBuilderPhones(null, userAccount),
+				_getWebsites(null, userAccount), Collections.emptyList(), true,
+				serviceContext);
+		}
+
+		user = _userService.updateExternalReferenceCode(
+			user, userAccount.getExternalReferenceCode());
+		user = _userService.updatePortrait(
+			user.getUserId(), _getPortraitBytes(false, null, userAccount));
+
+		UserAccountContactInformation userAccountContactInformation =
+			userAccount.getUserAccountContactInformation();
+
+		if (userAccountContactInformation != null) {
+			Contact contact = user.getContact();
+
+			contact.setSmsSn(userAccountContactInformation.getSms());
+			contact.setFacebookSn(userAccountContactInformation.getFacebook());
+			contact.setJabberSn(userAccountContactInformation.getJabber());
+			contact.setSkypeSn(userAccountContactInformation.getSkype());
+			contact.setTwitterSn(userAccountContactInformation.getTwitter());
+
+			_contactLocalService.updateContact(contact);
+
+			user = _userService.getUserById(user.getUserId());
+		}
+
+		return _toUserAccount(user);
+	}
+
 	private UserAccount _toUserAccount(
 			Map<String, Map<String, String>> actions, long userId)
 		throws Exception {
@@ -1840,7 +1862,8 @@ public class UserAccountResourceImpl extends BaseUserAccountResourceImpl {
 				contextAcceptLanguage.isAcceptAllLanguages(), actionsMap,
 				_dtoConverterRegistry, userId,
 				contextAcceptLanguage.getPreferredLocale(), contextUriInfo,
-				contextUser));
+				contextUser),
+			_userLocalService.getUser(userId));
 	}
 
 	private UserAccount _toUserAccount(User user) throws Exception {
@@ -1994,7 +2017,7 @@ public class UserAccountResourceImpl extends BaseUserAccountResourceImpl {
 	)
 	private DTOConverter
 		<Organization, com.liferay.headless.admin.user.dto.v1_0.Organization>
-			_organizationOrganizationDTOConverter;
+			_organizationResourceDTOConverter;
 
 	@Reference
 	private OrganizationService _organizationService;

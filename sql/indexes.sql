@@ -246,6 +246,7 @@ create unique index IX_BF6DBF8A on ListType (companyId, type_[$COLUMN_LENGTH:75$
 create index IX_56E29D16 on ListType (uuid_[$COLUMN_LENGTH:75$]);
 
 create index IX_C28C72EC on MembershipRequest (groupId, statusId);
+create unique index IX_D566B3C2 on MembershipRequest (groupId, userId, answeredMembershipRequestId);
 create index IX_35AA8FA6 on MembershipRequest (groupId, userId, statusId);
 create index IX_66D70879 on MembershipRequest (userId);
 
@@ -359,8 +360,6 @@ create index IX_2A2468 on SocialActivity (groupId);
 create index IX_1271F25F on SocialActivity (mirrorActivityId);
 create index IX_121CA3CB on SocialActivity (receiverUserId);
 create index IX_3504B8BC on SocialActivity (userId);
-
-create unique index IX_6308B388 on SocialActivityAchievement (groupId, name[$COLUMN_LENGTH:75$], userId, ctCollectionId);
 
 create index IX_A4B9A23B on SocialActivityCounter (classNameId, classPK);
 create unique index IX_8F6B63C5 on SocialActivityCounter (groupId, classNameId, classPK, name[$COLUMN_LENGTH:75$], ownerType, endPeriod, ctCollectionId);

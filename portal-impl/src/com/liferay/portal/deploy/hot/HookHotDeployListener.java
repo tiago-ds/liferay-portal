@@ -492,7 +492,7 @@ public class HookHotDeployListener
 		int y = languagePropertiesLocation.indexOf(".properties");
 
 		if ((x == -1) && (y != -1)) {
-			return new Locale(StringPool.BLANK);
+			return Locale.of(StringPool.BLANK);
 		}
 
 		Locale locale = null;
@@ -2204,7 +2204,7 @@ public class HookHotDeployListener
 
 		private final Map<String, String[]> _pluginStringArrayMap =
 			new HashMap<>();
-		private String[] _portalStringArray;
+		private final String[] _portalStringArray;
 
 	}
 
@@ -2247,7 +2247,7 @@ public class HookHotDeployListener
 		}
 
 		private String[] _pluginStringArray;
-		private String[] _portalStringArray;
+		private final String[] _portalStringArray;
 		private String _servletContextName;
 
 	}

@@ -303,6 +303,7 @@ modules/apps/portal-scheduler/    @liferay-core-infra
 modules/apps/portal-scripting/
 modules/apps/portal-search/    @liferay-search
 modules/apps/portal-search-elasticsearch8/    @liferay-search
+modules/apps/portal-search-elasticsearch9/    @liferay-search
 modules/apps/portal-search-opensearch2/    @liferay-search
 modules/apps/portal-security/    @liferay-appsec
 modules/apps/portal-security/portal-security-content-security-policy    @liferay-frontend
@@ -581,12 +582,10 @@ util-taglib/    @liferay-frontend
 workspaces/liferay-adyen-workspace/    @liferay-commerce
 workspaces/liferay-commerceaichatbot-workspace/    @liferay-commerce
 workspaces/liferay-commerceminium4-workspace/    @liferay-commerce
-workspaces/liferay-customer-workspace/    @liferay-one
 workspaces/liferay-dev-workspace/    @liferay-web
 workspaces/liferay-dotcom-workspace/    @liferay-web
 workspaces/liferay-hcaptcha-workspace/    @liferay-appsec
 workspaces/liferay-learn-workspace/    @liferay-web
-workspaces/liferay-marketplace-workspace/    @liferay-one
 workspaces/liferay-one-workspace/    @liferay-one
 workspaces/liferay-paypal-workspace/    @liferay-commerce
 workspaces/liferay-recaptcha-workspace/    @liferay-appsec

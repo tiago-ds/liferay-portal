@@ -12,6 +12,7 @@ import com.liferay.headless.admin.user.dto.v1_0.EmailAddress;
 import com.liferay.headless.admin.user.dto.v1_0.UserAccount;
 import com.liferay.headless.admin.user.internal.dto.v1_0.converter.constants.DTOConverterConstants;
 import com.liferay.headless.admin.user.internal.dto.v1_0.util.EmailAddressUtil;
+import com.liferay.headless.admin.user.internal.util.v1_0.OrganizationUtil;
 import com.liferay.headless.admin.user.resource.v1_0.EmailAddressResource;
 import com.liferay.portal.kernel.exception.NoSuchEmailAddressException;
 import com.liferay.portal.kernel.model.Contact;
@@ -137,8 +138,8 @@ public class EmailAddressResourceImpl extends BaseEmailAddressResourceImpl {
 			String organizationId)
 		throws Exception {
 
-		Organization organization = _organizationResourceDTOConverter.getObject(
-			organizationId);
+		Organization organization = OrganizationUtil.getOrganization(
+			_organizationResourceDTOConverter, organizationId);
 
 		return Page.of(
 			transform(
@@ -248,19 +249,19 @@ public class EmailAddressResourceImpl extends BaseEmailAddressResourceImpl {
 						serviceBuilderEmailAddress.getClassPK());
 
 			for (com.liferay.portal.kernel.model.EmailAddress
-					currentServiceBuilderEmailAddress :
+					serviceBuilderCurrentEmailAddress :
 						serviceBuilderEmailAddresses) {
 
 				if ((serviceBuilderEmailAddresses.size() == 1) ||
-					(currentServiceBuilderEmailAddress.getEmailAddressId() !=
+					(serviceBuilderCurrentEmailAddress.getEmailAddressId() !=
 						serviceBuilderEmailAddress.getEmailAddressId())) {
 
 					_emailAddressService.updateEmailAddress(
-						currentServiceBuilderEmailAddress.
+						serviceBuilderCurrentEmailAddress.
 							getExternalReferenceCode(),
-						currentServiceBuilderEmailAddress.getEmailAddressId(),
-						currentServiceBuilderEmailAddress.getAddress(),
-						currentServiceBuilderEmailAddress.getListTypeId(),
+						serviceBuilderCurrentEmailAddress.getEmailAddressId(),
+						serviceBuilderCurrentEmailAddress.getAddress(),
+						serviceBuilderCurrentEmailAddress.getListTypeId(),
 						true);
 
 					break;

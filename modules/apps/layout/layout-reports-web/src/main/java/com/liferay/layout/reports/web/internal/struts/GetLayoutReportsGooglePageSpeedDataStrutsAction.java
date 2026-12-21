@@ -5,12 +5,15 @@
 
 package com.liferay.layout.reports.web.internal.struts;
 
+import com.liferay.blogs.model.BlogsEntry;
 import com.liferay.configuration.admin.constants.ConfigurationAdminPortletKeys;
+import com.liferay.document.library.kernel.model.DLFileEntry;
 import com.liferay.info.constants.InfoDisplayWebKeys;
 import com.liferay.info.field.InfoFieldValue;
 import com.liferay.info.item.InfoItemDetails;
 import com.liferay.info.item.InfoItemServiceRegistry;
 import com.liferay.info.item.provider.InfoItemFieldValuesProvider;
+import com.liferay.journal.model.JournalArticle;
 import com.liferay.layout.reports.web.internal.configuration.LayoutReportsGooglePageSpeedGroupConfiguration;
 import com.liferay.layout.reports.web.internal.configuration.provider.LayoutReportsGooglePageSpeedConfigurationProvider;
 import com.liferay.layout.reports.web.internal.data.provider.LayoutReportsDataProvider;
@@ -29,13 +32,17 @@ import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.portlet.url.builder.PortletURLBuilder;
+import com.liferay.portal.kernel.security.auth.PrincipalException;
+import com.liferay.portal.kernel.security.permission.ActionKeys;
 import com.liferay.portal.kernel.security.permission.PermissionChecker;
 import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
 import com.liferay.portal.kernel.service.GroupLocalService;
 import com.liferay.portal.kernel.service.LayoutLocalService;
+import com.liferay.portal.kernel.service.permission.LayoutPermissionUtil;
 import com.liferay.portal.kernel.servlet.ServletResponseUtil;
 import com.liferay.portal.kernel.struts.StrutsAction;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
+import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.HttpComponentsUtil;
 import com.liferay.portal.kernel.util.ListUtil;
@@ -79,9 +86,35 @@ public class GetLayoutReportsGooglePageSpeedDataStrutsAction
 		Layout layout = _layoutLocalService.fetchLayout(
 			ParamUtil.getLong(httpServletRequest, "p_l_id"));
 
+		if (layout == null) {
+			return null;
+		}
+
 		ThemeDisplay themeDisplay =
 			(ThemeDisplay)httpServletRequest.getAttribute(
 				WebKeys.THEME_DISPLAY);
+
+		PermissionChecker permissionChecker =
+			themeDisplay.getPermissionChecker();
+
+		if (!permissionChecker.hasPermission(
+				layout.getGroupId(), BlogsEntry.class.getName(),
+				BlogsEntry.class.getName(), ActionKeys.UPDATE) &&
+			!permissionChecker.hasPermission(
+				layout.getGroupId(), DLFileEntry.class.getName(),
+				DLFileEntry.class.getName(), ActionKeys.UPDATE) &&
+			!permissionChecker.hasPermission(
+				layout.getGroupId(), JournalArticle.class.getName(),
+				JournalArticle.class.getName(), ActionKeys.UPDATE) &&
+			!LayoutPermissionUtil.containsLayoutRestrictedUpdatePermission(
+				permissionChecker, layout)) {
+
+			throw new PrincipalException.MustHavePermission(
+				permissionChecker, Layout.class.getName(), layout.getPlid(),
+				ActionKeys.UPDATE);
+		}
+
+		httpServletResponse.setContentType(ContentTypes.APPLICATION_JSON);
 
 		ServletResponseUtil.write(
 			httpServletResponse,
@@ -203,12 +236,13 @@ public class GetLayoutReportsGooglePageSpeedDataStrutsAction
 	}
 
 	private String _getLayoutReportsIssuesURL(
-		long groupId, String url, ThemeDisplay themeDisplay) {
+		Layout layout, ThemeDisplay themeDisplay, String url) {
 
 		return HttpComponentsUtil.addParameters(
 			themeDisplay.getPortalURL() + themeDisplay.getPathMain() +
 				"/layout_reports/get_layout_reports_issues",
-			"groupId", String.valueOf(groupId), "url", url);
+			"groupId", String.valueOf(layout.getGroupId()), "p_l_id",
+			String.valueOf(layout.getPlid()), "url", url);
 	}
 
 	private String _getLocaleURL(
@@ -295,8 +329,7 @@ public class GetLayoutReportsGooglePageSpeedDataStrutsAction
 							StringPool.CLOSE_PARENTHESIS)
 					).put(
 						"layoutReportsIssuesURL",
-						_getLayoutReportsIssuesURL(
-							layout.getGroupId(), url, themeDisplay)
+						_getLayoutReportsIssuesURL(layout, themeDisplay, url)
 					).put(
 						"title", _getTitle(httpServletRequest, layout, locale)
 					).put(

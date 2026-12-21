@@ -113,6 +113,37 @@ public class FIPSModeValidator {
 		return _isNotAllowedAlgorithm(algorithm);
 	}
 
+	public static boolean isNotAllowedEncryptedPassword(
+		String encryptedPassword) {
+
+		if (!PropsValues.FIPS_ENABLED || Validator.isNull(encryptedPassword)) {
+			return false;
+		}
+
+		String algorithm = null;
+
+		if (encryptedPassword.charAt(0) == CharPool.OPEN_CURLY_BRACE) {
+			int index = encryptedPassword.indexOf(CharPool.CLOSE_CURLY_BRACE);
+
+			if (index > 0) {
+				algorithm = encryptedPassword.substring(1, index);
+			}
+		}
+		else {
+			algorithm = PropsUtil.get(
+				PropsKeys.PASSWORDS_ENCRYPTION_ALGORITHM_LEGACY);
+		}
+
+		if (Validator.isNull(algorithm) ||
+			!algorithm.startsWith(PasswordEncryptor.TYPE_PBKDF2) ||
+			!algorithm.contains("SHA")) {
+
+			return true;
+		}
+
+		return false;
+	}
+
 	public static boolean isNotAllowedPassword(String password) {
 		if (!PropsValues.FIPS_ENABLED) {
 			return false;
@@ -202,6 +233,48 @@ public class FIPSModeValidator {
 			throw new SecurityException(
 				"Password must be at least " + PASSWORDS_MIN_LENGTH +
 					" bytes in FIPS mode");
+		}
+	}
+
+	public static void validatePasswordsEncryptionAlgorithm(String algorithm) {
+		String upperCaseAlgorithm = StringUtil.toUpperCase(
+			GetterUtil.getString(algorithm));
+
+		if (!upperCaseAlgorithm.startsWith(PasswordEncryptor.TYPE_PBKDF2) ||
+			!upperCaseAlgorithm.contains("SHA256")) {
+
+			throw new SecurityException(
+				"Algorithm \"" + algorithm + "\" is not allowed in FIPS mode");
+		}
+
+		Matcher matcher = _pbkdf2Pattern.matcher(upperCaseAlgorithm);
+
+		if (!matcher.matches()) {
+			throw new SecurityException(
+				StringBundler.concat(
+					"Algorithm \"", algorithm,
+					"\" must include the output length and iteration count in ",
+					"FIPS mode"));
+		}
+
+		int keySize = GetterUtil.getInteger(matcher.group(1));
+
+		if (keySize < _PASSWORDS_ENCRYPTION_ALGORITHM_KEY_SIZE_MIN) {
+			throw new SecurityException(
+				StringBundler.concat(
+					"PBKDF2 output length ", keySize,
+					" bits is below the minimum allowed value of ",
+					_PASSWORDS_ENCRYPTION_ALGORITHM_KEY_SIZE_MIN, " bits"));
+		}
+
+		int rounds = GetterUtil.getInteger(matcher.group(2));
+
+		if (rounds < _PASSWORDS_ENCRYPTION_ALGORITHM_ROUNDS_MIN) {
+			throw new SecurityException(
+				StringBundler.concat(
+					"PBKDF2 iteration count ", rounds,
+					" is below the minimum allowed value of ",
+					_PASSWORDS_ENCRYPTION_ALGORITHM_ROUNDS_MIN));
 		}
 	}
 
@@ -682,48 +755,6 @@ public class FIPSModeValidator {
 		}
 	}
 
-	private static void _validatePasswordsEncryptionAlgorithm(
-		String algorithm) {
-
-		String upperCaseAlgorithm = StringUtil.toUpperCase(
-			GetterUtil.getString(algorithm));
-
-		if (!upperCaseAlgorithm.startsWith(PasswordEncryptor.TYPE_PBKDF2) ||
-			!upperCaseAlgorithm.contains("SHA256")) {
-
-			throw new SecurityException(
-				"Algorithm \"" + algorithm + "\" is not allowed in FIPS mode");
-		}
-
-		int keySize = _PASSWORDS_ENCRYPTION_ALGORITHM_KEY_SIZE_MIN;
-		int rounds = _PASSWORDS_ENCRYPTION_ALGORITHM_ROUNDS_MIN;
-
-		Matcher matcher = _pbkdf2Pattern.matcher(upperCaseAlgorithm);
-
-		if (matcher.matches()) {
-			keySize = GetterUtil.getInteger(
-				matcher.group(1), _PASSWORDS_ENCRYPTION_ALGORITHM_KEY_SIZE_MIN);
-			rounds = GetterUtil.getInteger(
-				matcher.group(2), _PASSWORDS_ENCRYPTION_ALGORITHM_ROUNDS_MIN);
-		}
-
-		if (keySize < _PASSWORDS_ENCRYPTION_ALGORITHM_KEY_SIZE_MIN) {
-			throw new SecurityException(
-				StringBundler.concat(
-					"PBKDF2 output length ", keySize,
-					" bits is below the minimum allowed value of ",
-					_PASSWORDS_ENCRYPTION_ALGORITHM_KEY_SIZE_MIN, " bits"));
-		}
-
-		if (rounds < _PASSWORDS_ENCRYPTION_ALGORITHM_ROUNDS_MIN) {
-			throw new SecurityException(
-				StringBundler.concat(
-					"PBKDF2 iteration count ", rounds,
-					" is below the minimum allowed value of ",
-					_PASSWORDS_ENCRYPTION_ALGORITHM_ROUNDS_MIN));
-		}
-	}
-
 	private static void _validatePortalProperties(
 		List<ValidationError> validationErrors) {
 
@@ -751,7 +782,7 @@ public class FIPSModeValidator {
 				PropsValues.PASSWORDS_DEFAULT_POLICY_MIN_LENGTH),
 			validationErrors, ValidationErrorType.PASSWORDS);
 		_validate(
-			() -> _validatePasswordsEncryptionAlgorithm(
+			() -> validatePasswordsEncryptionAlgorithm(
 				PropsUtil.get(PropsKeys.PASSWORDS_ENCRYPTION_ALGORITHM)),
 			validationErrors, ValidationErrorType.PASSWORDS);
 		_validate(
@@ -972,7 +1003,7 @@ public class FIPSModeValidator {
 		_companyKeyResolverSnapshot = new Snapshot<>(
 			FIPSModeValidator.class, CompanyKeyResolver.class, null, true);
 	private static final Pattern _pbkdf2Pattern = Pattern.compile(
-		"^[^/]*(?:/([0-9]+))?/([0-9]+)$");
+		"^[^/]*/([0-9]+)/([0-9]+)$");
 	private static final Map<String, String[]> _requiredSecurityProperties =
 		TreeMapBuilder.put(
 			"jdk.tls.disabledAlgorithms",

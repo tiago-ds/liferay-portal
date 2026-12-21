@@ -783,7 +783,7 @@ public class ObjectDefinitionDeployerImpl implements ObjectDefinitionDeployer {
 							_objectDefinitionLocalService,
 							_resourceActionLocalService,
 							_resourcePermissionLocalService, _roleLocalService,
-							_sortParserProvider, _userLocalService),
+							_sortParserProvider),
 						HashMapDictionaryBuilder.<String, Object>put(
 							"resource.locator.key",
 							_getResourceLocatorKey(objectDefinition)
@@ -797,7 +797,7 @@ public class ObjectDefinitionDeployerImpl implements ObjectDefinitionDeployer {
 							_expressionConvert, _filterParserProvider,
 							_groupLocalService, _resourceActionLocalService,
 							_resourcePermissionLocalService, _roleLocalService,
-							_sortParserProvider, _userLocalService),
+							_sortParserProvider),
 						HashMapDictionaryBuilder.<String, Object>put(
 							"resource.locator.key",
 							_getResourceLocatorKey(objectDefinition)
@@ -878,7 +878,7 @@ public class ObjectDefinitionDeployerImpl implements ObjectDefinitionDeployer {
 								null, restContextPath),
 							_resourceActionLocalService,
 							_resourcePermissionLocalService, _roleLocalService,
-							_sortParserProvider, _userLocalService),
+							_sortParserProvider),
 						HashMapDictionaryBuilder.<String, Object>put(
 							"resource.locator.key",
 							_getResourceLocatorKey(objectDefinition)
@@ -988,12 +988,12 @@ public class ObjectDefinitionDeployerImpl implements ObjectDefinitionDeployer {
 
 		return TransformUtil.transform(
 			Arrays.<Supplier<ExceptionMapper<?>>>asList(
-				ObjectEntryManagerHttpExceptionMapper::new,
-				() -> new ObjectAssetCategoryExceptionMapper(_language),
+				ObjectAssetCategoryExceptionMapper::new,
 				ObjectDefinitionScopeExceptionMapper::new,
 				() -> new ObjectEntryCountExceptionMapper(_language),
 				() -> new ObjectEntryExpirationDateExceptionMapper(_language),
 				() -> new ObjectEntryGroupIdExceptionMapper(_language),
+				ObjectEntryManagerHttpExceptionMapper::new,
 				ObjectEntryScopeExceptionMapper::new,
 				() -> new ObjectEntryStatusExceptionMapper(_language),
 				() -> new ObjectEntryValuesExceptionMapper(_language),

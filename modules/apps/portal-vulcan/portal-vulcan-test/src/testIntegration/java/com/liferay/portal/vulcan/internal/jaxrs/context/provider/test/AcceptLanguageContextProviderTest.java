@@ -16,6 +16,8 @@ import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.service.CompanyLocalServiceUtil;
 import com.liferay.portal.kernel.test.util.CompanyTestUtil;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
+import com.liferay.portal.kernel.test.util.RandomTestUtil;
+import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.ArrayUtil;
 import com.liferay.portal.kernel.util.Http;
@@ -71,8 +73,8 @@ public class AcceptLanguageContextProviderTest {
 		CompanyTestUtil.resetCompanyLocales(
 			_company.getCompanyId(),
 			Arrays.asList(
-				LocaleUtil.BRAZIL, new Locale("ca", "ES", "VALENCIA"),
-				LocaleUtil.GERMAN, LocaleUtil.JAPAN, new Locale("sr_RS_latin"),
+				LocaleUtil.BRAZIL, Locale.of("ca", "ES", "VALENCIA"),
+				LocaleUtil.GERMAN, LocaleUtil.JAPAN, Locale.of("sr_RS_latin"),
 				LocaleUtil.TAIWAN),
 			LocaleUtil.TAIWAN);
 
@@ -104,7 +106,13 @@ public class AcceptLanguageContextProviderTest {
 	@Test
 	public void testCreateContextWithAuthenticatedUser() throws Exception {
 		User user = UserTestUtil.addUser(
-			_group.getGroupId(), LocaleUtil.BRAZIL);
+			_company.getCompanyId(), _user.getUserId(),
+			RandomTestUtil.randomString(), LocaleUtil.BRAZIL,
+			RandomTestUtil.randomString(), RandomTestUtil.randomString(),
+			new long[] {_group.getGroupId()},
+			ServiceContextTestUtil.getServiceContext(
+				_company.getCompanyId(), _group.getGroupId(),
+				_user.getUserId()));
 
 		_testCreateContext(Http.Method.GET, user, LocaleUtil.BRAZIL);
 		_testCreateContext(Http.Method.POST, user, LocaleUtil.BRAZIL);
@@ -131,7 +139,7 @@ public class AcceptLanguageContextProviderTest {
 
 		// One locale with variant
 
-		Locale caLocale = new Locale("ca", "ES", "VALENCIA");
+		Locale caLocale = Locale.of("ca", "ES", "VALENCIA");
 
 		AcceptLanguage acceptLanguage = _contextProvider.createContext(
 			new MockMessage(
@@ -140,7 +148,7 @@ public class AcceptLanguageContextProviderTest {
 
 		Assert.assertEquals(caLocale, acceptLanguage.getPreferredLocale());
 
-		Locale srLocale = new Locale("sr", "RS", "latin");
+		Locale srLocale = Locale.of("sr", "RS", "latin");
 
 		acceptLanguage = _contextProvider.createContext(
 			new MockMessage(
@@ -154,7 +162,7 @@ public class AcceptLanguageContextProviderTest {
 		acceptLanguage = _contextProvider.createContext(
 			new MockMessage(
 				new AcceptLanguageMockHttpServletRequest(
-					method, user, new Locale("pt", ""))));
+					method, user, Locale.of("pt", ""))));
 
 		Assert.assertEquals(
 			LocaleUtil.BRAZIL, acceptLanguage.getPreferredLocale());

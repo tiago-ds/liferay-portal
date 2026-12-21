@@ -11,7 +11,6 @@ import com.liferay.layout.manager.LayoutLockManager;
 import com.liferay.layout.model.LockedLayout;
 import com.liferay.layout.page.template.constants.LayoutPageTemplateEntryTypeConstants;
 import com.liferay.layout.page.template.model.LayoutPageTemplateEntry;
-import com.liferay.layout.page.template.service.LayoutPageTemplateEntryLocalService;
 import com.liferay.layout.page.template.test.util.LayoutPageTemplateTestUtil;
 import com.liferay.layout.utility.page.kernel.constants.LayoutUtilityPageEntryConstants;
 import com.liferay.layout.utility.page.service.LayoutUtilityPageEntryLocalService;
@@ -323,7 +322,7 @@ public class LockedLayoutsDisplayContextTest {
 			UnicodePropertiesBuilder.put(
 				LayoutTypeSettingsConstants.KEY_PUBLISHED, "true"
 			).buildString(),
-			false, false, Collections.emptyMap(), null, _serviceContext);
+			false, false, Collections.emptyMap(), null, null, _serviceContext);
 
 		Layout draftLayout = layout.fetchDraftLayout();
 
@@ -359,7 +358,7 @@ public class LockedLayoutsDisplayContextTest {
 			_serviceContext.getScopeGroupId(), draftLayout.getClassPK(), 0,
 			false, RandomTestUtil.randomString(),
 			LayoutUtilityPageEntryConstants.TYPE_SC_INTERNAL_SERVER_ERROR, null,
-			_serviceContext);
+			null, _serviceContext);
 
 		return draftLayout;
 	}
@@ -535,10 +534,6 @@ public class LockedLayoutsDisplayContextTest {
 
 	@Inject
 	private LayoutLockManager _layoutLockManager;
-
-	@Inject
-	private LayoutPageTemplateEntryLocalService
-		_layoutPageTemplateEntryLocalService;
 
 	@Inject
 	private LayoutUtilityPageEntryLocalService

@@ -8,9 +8,11 @@ package com.liferay.oauth2.provider.internal.configuration;
 import com.liferay.oauth2.provider.configuration.OAuth2ProviderApplicationHeadlessServerConfiguration;
 import com.liferay.oauth2.provider.constants.ClientProfile;
 import com.liferay.oauth2.provider.constants.GrantType;
+import com.liferay.oauth2.provider.exception.DuplicateOAuth2ApplicationExternalReferenceCodeException;
 import com.liferay.oauth2.provider.model.OAuth2Application;
 import com.liferay.oauth2.provider.util.OAuth2SecureRandomGenerator;
 import com.liferay.petra.function.transform.TransformUtil;
+import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.petra.string.StringUtil;
 import com.liferay.portal.configuration.metatype.bnd.util.ConfigurableUtil;
@@ -49,25 +51,36 @@ public class OAuth2ProviderApplicationHeadlessServerConfigurationFactory
 			String externalReferenceCode)
 		throws Exception {
 
-		OAuth2ProviderApplicationHeadlessServerConfiguration
-			oAuth2ProviderApplicationHeadlessServerConfiguration =
-				ConfigurableUtil.createConfigurable(
-					OAuth2ProviderApplicationHeadlessServerConfiguration.class,
-					properties);
-
-		List<String> currentScopeAliasesList = Collections.emptyList();
-
 		OAuth2Application currentOAuth2Application =
 			oAuth2ApplicationLocalService.
 				fetchOAuth2ApplicationByExternalReferenceCode(
 					externalReferenceCode, companyId);
 
+		List<String> currentScopeAliasesList = Collections.emptyList();
+
 		if (currentOAuth2Application != null) {
+			if (currentOAuth2Application.getClientProfile() !=
+					ClientProfile.HEADLESS_SERVER.id()) {
+
+				throw new DuplicateOAuth2ApplicationExternalReferenceCodeException(
+					StringBundler.concat(
+						"OAuth 2 application ",
+						currentOAuth2Application.getOAuth2ApplicationId(),
+						" with external reference code ", externalReferenceCode,
+						" is not a headless server application"));
+			}
+
 			currentScopeAliasesList =
 				oAuth2ApplicationScopeAliasesLocalService.getScopeAliasesList(
 					currentOAuth2Application.
 						getOAuth2ApplicationScopeAliasesId());
 		}
+
+		OAuth2ProviderApplicationHeadlessServerConfiguration
+			oAuth2ProviderApplicationHeadlessServerConfiguration =
+				ConfigurableUtil.createConfigurable(
+					OAuth2ProviderApplicationHeadlessServerConfiguration.class,
+					properties);
 
 		String[] scopes =
 			oAuth2ProviderApplicationHeadlessServerConfiguration.scopes();
@@ -86,6 +99,17 @@ public class OAuth2ProviderApplicationHeadlessServerConfigurationFactory
 			_log.debug("OAuth 2 application " + oAuth2Application);
 		}
 
+		String clientSecret = null;
+
+		if (!Objects.equals(
+				oAuth2Application.getClientAuthenticationMethod(),
+				"private_key_jwt")) {
+
+			clientSecret =
+				oAuth2ApplicationLocalService.getPlaintextClientSecret(
+					oAuth2Application);
+		}
+
 		modifyConfigMap(
 			companyLocalService.getCompanyById(companyId),
 			getExtensionProperties(
@@ -98,8 +122,7 @@ public class OAuth2ProviderApplicationHeadlessServerConfigurationFactory
 				oAuth2Application.getClientId()
 			).put(
 				externalReferenceCode + ".oauth2.headless.server.client.secret",
-				oAuth2ApplicationLocalService.getPlaintextClientSecret(
-					oAuth2Application)
+				clientSecret
 			).put(
 				externalReferenceCode + ".oauth2.headless.server.scopes",
 				StringUtil.merge(scopeAliasesList, StringPool.NEW_LINE)
@@ -122,23 +145,47 @@ public class OAuth2ProviderApplicationHeadlessServerConfigurationFactory
 
 		User user = userLocalService.getGuestUser(companyId);
 
+		String jwks = null;
+
+		String clientAuthenticationMethod =
+			oAuth2ProviderApplicationHeadlessServerConfiguration.
+				clientAuthenticationMethod();
+
+		if (Objects.equals(clientAuthenticationMethod, "private_key_jwt")) {
+			jwks = oAuth2ProviderApplicationHeadlessServerConfiguration.jwks();
+		}
+
+		String clientId =
+			oAuth2ProviderApplicationHeadlessServerConfiguration.clientId();
+		String clientSecret = null;
 		User serviceUser = null;
-		String clientId = OAuth2SecureRandomGenerator.generateClientId();
-		String clientSecret =
-			OAuth2SecureRandomGenerator.generateClientSecret();
 
 		if (oAuth2Application != null) {
 			serviceUser = userLocalService.getUserById(
 				companyId, oAuth2Application.getClientCredentialUserId());
-			clientId = oAuth2Application.getClientId();
-			clientSecret =
-				oAuth2ApplicationLocalService.getPlaintextClientSecret(
-					oAuth2Application);
+
+			if (Validator.isNull(clientId)) {
+				clientId = oAuth2Application.getClientId();
+			}
+
+			if (jwks == null) {
+				clientSecret =
+					oAuth2ApplicationLocalService.getPlaintextClientSecret(
+						oAuth2Application);
+			}
 		}
 		else {
 			serviceUser = _getServiceUser(
 				companyId,
 				oAuth2ProviderApplicationHeadlessServerConfiguration);
+		}
+
+		if (Validator.isNull(clientId)) {
+			clientId = OAuth2SecureRandomGenerator.generateClientId();
+		}
+
+		if ((jwks == null) && Validator.isNull(clientSecret)) {
+			clientSecret = OAuth2SecureRandomGenerator.generateClientSecret();
 		}
 
 		String homePageURL = getHomePageURL(
@@ -158,11 +205,11 @@ public class OAuth2ProviderApplicationHeadlessServerConfigurationFactory
 				externalReferenceCode, user.getUserId(), user.getScreenName(),
 				ListUtil.fromArray(
 					GrantType.CLIENT_CREDENTIALS, GrantType.JWT_BEARER),
-				"client_secret_post", serviceUser.getUserId(), clientId,
+				clientAuthenticationMethod, serviceUser.getUserId(), clientId,
 				ClientProfile.HEADLESS_SERVER.id(), clientSecret,
 				oAuth2ProviderApplicationHeadlessServerConfiguration.
 					description(),
-				featuresList, homePageURL, 0, null,
+				featuresList, homePageURL, 0, jwks,
 				getName(
 					oAuth2ProviderApplicationHeadlessServerConfiguration.name(),
 					externalReferenceCode),

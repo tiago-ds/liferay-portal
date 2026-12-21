@@ -16,7 +16,6 @@ import com.liferay.object.service.ObjectDefinitionService;
 import com.liferay.object.service.ObjectFieldService;
 import com.liferay.object.service.ObjectFolderLocalService;
 import com.liferay.object.system.SystemObjectDefinitionManagerRegistry;
-import com.liferay.object.web.internal.display.context.helper.ObjectRequestHelper;
 import com.liferay.petra.function.UnsafeConsumer;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.exception.PortalException;
@@ -33,7 +32,6 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.Set;
 
 /**
  * @author Marco Leo
@@ -59,8 +57,6 @@ public class ObjectDefinitionsRelationshipsDisplayContext
 		_objectFieldService = objectFieldService;
 		_systemObjectDefinitionManagerRegistry =
 			systemObjectDefinitionManagerRegistry;
-
-		_objectRequestHelper = new ObjectRequestHelper(httpServletRequest);
 	}
 
 	public String getEditObjectRelationshipURL() throws Exception {
@@ -100,7 +96,7 @@ public class ObjectDefinitionsRelationshipsDisplayContext
 			JSONUtil.put(
 				"label",
 				LanguageUtil.get(
-					_objectRequestHelper.getRequest(),
+					objectRequestHelper.getRequest(),
 					ObjectRelationshipConstants.DELETION_TYPE_CASCADE)
 			).put(
 				"value", ObjectRelationshipConstants.DELETION_TYPE_CASCADE
@@ -109,7 +105,7 @@ public class ObjectDefinitionsRelationshipsDisplayContext
 			JSONUtil.put(
 				"label",
 				LanguageUtil.get(
-					_objectRequestHelper.getRequest(),
+					objectRequestHelper.getRequest(),
 					ObjectRelationshipConstants.DELETION_TYPE_DISASSOCIATE)
 			).put(
 				"value", ObjectRelationshipConstants.DELETION_TYPE_DISASSOCIATE
@@ -118,7 +114,7 @@ public class ObjectDefinitionsRelationshipsDisplayContext
 			JSONUtil.put(
 				"label",
 				LanguageUtil.get(
-					_objectRequestHelper.getRequest(),
+					objectRequestHelper.getRequest(),
 					ObjectRelationshipConstants.DELETION_TYPE_PREVENT)
 			).put(
 				"value", ObjectRelationshipConstants.DELETION_TYPE_PREVENT
@@ -190,13 +186,6 @@ public class ObjectDefinitionsRelationshipsDisplayContext
 		);
 	}
 
-	public Set<String> getObjectRelationshipTypes(
-		ObjectDefinition objectDefinition) {
-
-		return ObjectRelationshipUtil.getObjectRelationshipTypes(
-			objectDefinition, _systemObjectDefinitionManagerRegistry);
-	}
-
 	public String getRESTContextPath(ObjectDefinition objectDefinition) {
 		return ObjectRelationshipUtil.getRESTContextPath(
 			objectDefinition, _systemObjectDefinitionManagerRegistry);
@@ -228,7 +217,6 @@ public class ObjectDefinitionsRelationshipsDisplayContext
 
 	private final ObjectDefinitionService _objectDefinitionService;
 	private final ObjectFieldService _objectFieldService;
-	private final ObjectRequestHelper _objectRequestHelper;
 	private final SystemObjectDefinitionManagerRegistry
 		_systemObjectDefinitionManagerRegistry;
 

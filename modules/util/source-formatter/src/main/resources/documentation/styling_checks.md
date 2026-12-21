@@ -4,6 +4,7 @@ Check | File Extensions | Description
 ----- | --------------- | -----------
 [AnnotationUseStyleCheck](https://checkstyle.sourceforge.io/checks/annotation/annotationusestyle.html) | .java | Checks the style of elements in annotations. |
 AppendCheck | .java, .jsp, .jspf, .jspx, .tag, .tpl, or .vm | Checks instances where literal Strings are appended. |
+[AppendReplacementCheck](check/append_replacement_check.md#appendreplacementcheck) | .java | Finds `Matcher.appendReplacement` loops that `Matcher.replaceAll(Function)` can replace. |
 [ArrayTypeStyleCheck](https://checkstyle.sourceforge.io/checks/misc/arraytypestyle.html) | .java, .jsp, .jspf, .jspx, .tag, .tpl, or .vm | Checks the style of array type definitions. |
 ArrayUtilCheck | .java, .jsp, .jspf, .jspx, .tag, .tpl, or .vm | Checks for utilization of class `ArrayUtil`. |
 [AssertEqualsCheck](check/assert_equals_check.md#assertequalscheck) | .java | Checks that additional information is provided when calling `Assert.assertEquals`. |
@@ -14,6 +15,7 @@ BNDLineBreaksCheck | .bnd | Finds missing and unnecessary line breaks in `.bnd` 
 BNDRunInstructionsOrderCheck | .bndrun | Sorts definition keys alphabetically. |
 BNDStylingCheck | .bnd | Applies rules to enforce consistency in code style. |
 BNDWhitespaceCheck | .bnd | Finds missing and unnecessary whitespace in `.bnd` files. |
+[BlankPropertyToStringCheck](check/blank_property_to_string_check.md#blankpropertytostringcheck) | .java, .jsp, .jspf, .jspx, .tag, .tpl, or .vm | Finds cases where `StringUtil.merge` should be used (instead of `ArrayUtil.toString` or `ListUtil.toString` with a blank or null property name). |
 CSSCommentsCheck | .css or .scss | Validates comments in `.css` files. |
 CSSImportsCheck | .css or .scss | Sorts and groups imports in `.css` files. |
 CSSPropertiesOrderCheck | .css or .scss | Sorts properties in `.css` files. |
@@ -21,6 +23,7 @@ ChainingCheck | .java, .jsp, .jspf, .jspx, .tag, .tpl, or .vm | Checks that meth
 CodeownersOrderCheck | CODEOWNERS | Sorts code owners in `CODEOWNERS` files. |
 CodeownersWhitespaceCheck | CODEOWNERS | Finds missing and unnecessary whitespace in `CODEOWNERS` files. |
 [CollectionAssertionOrderCheck](check/collection_assertion_order_check.md#collectionassertionordercheck) | .java | Checks that an assertion on a whole collection in a test comes after the last statement that uses its elements. |
+[CollectionsReverseCallCheck](check/collections_reverse_call_check.md#collectionsreversecallcheck) | .java | Finds a list that is reversed in place by `Collections.reverse` only to be iterated by the enhanced `for` loop that follows (iterate over `list.reversed()` instead). |
 ConfigDefinitionKeysCheck | .cfg or .config | Sorts definition keys in `.config` files. |
 ConfigStylingCheck | .cfg or .config | Applies rules to enforce consistency in code style. |
 ConfigWhitespaceCheck | .cfg or .config | Finds missing and unnecessary whitespace. |
@@ -118,6 +121,7 @@ JavaUpgradeEmptyLinesCheck | .java | Finds missing and unnecessary empty lines i
 LDIFEntryOrderCheck | .ldif | Checks the order of entries and attributes in `.ldif` file. |
 LDIFWhitespaceCheck | .ldif | Finds missing and unnecessary whitespace. |
 [LambdaCheck](check/lambda_check.md#lambdacheck) | .java, .jsp, .jspf, .jspx, .tag, .tpl, or .vm | Checks that `lambda` statements are as simple as possible. |
+[ListLastElementCheck](check/list_last_element_check.md#listlastelementcheck) | .java | Finds calls like `list.get(list.size() - 1)` or `list.remove(list.size() - 1)` (use `list.getLast()` or `list.removeLast()` instead). |
 ListStylingCheck | .list | Applies rules to enforce consistency in code style. |
 [ListUtilCheck](check/list_util_check.md#listutilcheck) | .java, .jsp, .jspf, .jspx, .tag, .tpl, or .vm | Checks for utilization of class `ListUtil`. |
 LiteralStringEqualsCheck | .java, .jsp, .jspf, .jspx, .tag, .tpl, or .vm | Finds cases where `Objects.equals` should be used. |
@@ -189,7 +193,8 @@ TSSpecFileStylingCheck | .ts or .tsx | Applies rules to enforce consistency in c
 TXTEmptyLinesCheck | .txt | Finds missing and unnecessary empty lines. |
 TXTStylingCheck | .txt | Applies rules to enforce consistency in code style. |
 TernaryOperatorCheck | .java, .jsp, .jspf, .jspx, .tag, .tpl, or .vm | Finds use of ternary operator in `java` files (use if statement instead). |
-[TestClassGetterSetterCallOrderCheck](check/test_class_getter_setter_call_order_check.md#testclassgettersettercallordercheck) | .java | Checks that a variable assigned from a getter call on a `ThemeDisplay` or mock request in a test comes before the setter calls on the same object right above it. |
+[TestClassGetterSetterCallsOrderCheck](check/test_class_getter_setter_calls_order_check.md#testclassgettersettercallsordercheck) | .java | Checks that a variable assigned from a getter call on a `ThemeDisplay` or mock request in a test comes before the setter calls on the same object right above it. |
+[TestClassMockRequestAddSetCallsOrderCheck](check/test_class_mock_request_add_set_calls_order_check.md#testclassmockrequestaddsetcallsordercheck) | .java | Checks that an add call on a mock request in a test comes before the setter calls on the same object. |
 TextBlockCheck | .java | Finds usage of text block. |
 UnnecessaryMethodCallCheck | .java | Finds unnecessary method calls. |
 [WhitespaceAfterCheck](https://checkstyle.sourceforge.io/checks/whitespace/whitespaceafter.html) | .java, .jsp, .jspf, .jspx, .tag, .tpl, or .vm | Checks that a token is followed by whitespace, with the exception that it does not check for whitespace after the semicolon of an empty for iterator. |

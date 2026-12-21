@@ -21,6 +21,7 @@ interface AssetNavigationModalContentProps {
 	additionalProps: any;
 	contentViewURL: string;
 	currentIndex: number;
+	dataSetId?: string;
 	items: ISearchAssetObjectEntry[];
 	showInfoPanel?: boolean;
 }
@@ -65,6 +66,13 @@ const AssetNavigationCommentsPanel = ({
 				{...commentsProps}
 				{...commentsURLs}
 				addCommentURL={readOnly ? '' : commentsURLs.addCommentURL}
+				emptyStateDescription={
+					readOnly
+						? Liferay.Language.get(
+								'you-do-not-have-permission-to-add-comments'
+							)
+						: ''
+				}
 				readOnly={readOnly}
 			/>
 		</>
@@ -75,6 +83,7 @@ export default function AssetNavigationModalContent({
 	additionalProps,
 	contentViewURL,
 	currentIndex = 0,
+	dataSetId,
 	items,
 	showInfoPanel = true,
 }: AssetNavigationModalContentProps) {
@@ -202,11 +211,13 @@ export default function AssetNavigationModalContent({
 							<AssetNavigationCommentsPanel
 								additionalProps={additionalProps as any}
 								item={currentItem}
+								key={`${currentItem.entryClassName}-${currentItem.embedded.id}`}
 								readOnly={!canComment}
 							/>
 						) : showInfoPanel ? (
 							<AssetTypeInfoPanel
 								additionalProps={additionalProps as any}
+								dataSetId={dataSetId}
 								items={[currentItem]}
 							/>
 						) : null}

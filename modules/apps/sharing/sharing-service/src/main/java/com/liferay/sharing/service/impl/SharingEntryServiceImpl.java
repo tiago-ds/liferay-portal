@@ -5,6 +5,8 @@
 
 package com.liferay.sharing.service.impl;
 
+import com.liferay.asset.kernel.model.AssetEntry;
+import com.liferay.asset.kernel.service.AssetEntryLocalService;
 import com.liferay.portal.aop.AopService;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.service.ServiceContext;
@@ -153,11 +155,21 @@ public class SharingEntryServiceImpl extends SharingEntryServiceBaseImpl {
 	public SharingEntry deleteSharingEntry(SharingEntry sharingEntry)
 		throws PortalException {
 
-		sharingPermission.checkManageCollaboratorsPermission(
-			getPermissionChecker(), sharingEntry.getClassNameId(),
-			sharingEntry.getClassPK(), sharingEntry.getGroupId());
+		SharingEntry originalSharingEntry =
+			sharingEntryPersistence.fetchByPrimaryKey(
+				sharingEntry.getSharingEntryId());
 
-		return sharingEntryLocalService.deleteSharingEntry(sharingEntry);
+		if (originalSharingEntry == null) {
+			return sharingEntry;
+		}
+
+		sharingPermission.checkManageCollaboratorsPermission(
+			getPermissionChecker(), originalSharingEntry.getClassNameId(),
+			originalSharingEntry.getClassPK(),
+			originalSharingEntry.getGroupId());
+
+		return sharingEntryLocalService.deleteSharingEntry(
+			originalSharingEntry);
 	}
 
 	@Override
@@ -213,6 +225,13 @@ public class SharingEntryServiceImpl extends SharingEntryServiceBaseImpl {
 			long classNameId, long classPK, long groupId, int start, int end,
 			OrderByComparator<SharingEntry> orderByComparator)
 		throws PortalException {
+
+		AssetEntry assetEntry = _assetEntryLocalService.fetchEntry(
+			classNameId, classPK);
+
+		if (assetEntry != null) {
+			groupId = assetEntry.getGroupId();
+		}
 
 		sharingPermission.checkSharePermission(
 			getPermissionChecker(), classNameId, classPK, groupId);
@@ -299,6 +318,11 @@ public class SharingEntryServiceImpl extends SharingEntryServiceBaseImpl {
 			getPermissionChecker(), sharingEntry.getClassNameId(),
 			sharingEntry.getClassPK(), sharingEntry.getGroupId());
 
+		sharingPermission.check(
+			getPermissionChecker(), sharingEntry.getClassNameId(),
+			sharingEntry.getClassPK(), sharingEntry.getGroupId(),
+			sharingEntryActions);
+
 		return sharingEntryLocalService.updateSharingEntry(
 			getUserId(), sharingEntryId, sharingEntryActions, shareable,
 			expirationDate, serviceContext);
@@ -306,5 +330,8 @@ public class SharingEntryServiceImpl extends SharingEntryServiceBaseImpl {
 
 	@Reference
 	protected SharingPermission sharingPermission;
+
+	@Reference
+	private AssetEntryLocalService _assetEntryLocalService;
 
 }

@@ -2927,6 +2927,12 @@
 					"title": "Enabled",
 					"type": "boolean"
 				},
+				"failedAttemptsAllowed": {
+					"default": 5,
+					"description": "Set the number of verification attempts allowed before blocking for the retry timeout.",
+					"title": "Set the number of allowed failed attempts.",
+					"type": "number"
+				},
 				"order": {
 					"default": 100,
 					"description": "Set the multi-factor authentication checker order. Checkers with higher order will be shown first.",
@@ -2936,6 +2942,12 @@
 				"pid": {
 					"const": "com.liferay.multi.factor.authentication.timebased.otp.web.internal.configuration.MFATimeBasedOTPConfiguration",
 					"title": "Time-Based One-Time Password Configuration"
+				},
+				"retryTimeout": {
+					"default": 300,
+					"description": "Set the time in seconds to block requests after reaching the limit for failed attempts allowed.",
+					"title": "Retry Timeout",
+					"type": "number"
 				}
 			},
 			"required": [
@@ -3697,6 +3709,30 @@
 				},
 				"pid": {
 					"const": "com.liferay.portal.search.elasticsearch8.configuration.DeepPaginationConfiguration",
+					"title": "Deep Pagination Configuration"
+				},
+				"pointInTimeKeepAliveSeconds": {
+					"default": 60,
+					"description": "The amount of time in seconds the search engine will keep a point in time alive (between 1 and 60).",
+					"title": "Point in Time Keep Alive",
+					"type": "number"
+				}
+			},
+			"required": [
+				"pid"
+			],
+			"title": "Deep Pagination Configuration"
+		},
+		{
+			"properties": {
+				"enableDeepPagination": {
+					"default": false,
+					"description": "Enable deep pagination to paginate through all the results of a search query.",
+					"title": "Enable Deep Pagination",
+					"type": "boolean"
+				},
+				"pid": {
+					"const": "com.liferay.portal.search.elasticsearch9.configuration.DeepPaginationConfiguration",
 					"title": "Deep Pagination Configuration"
 				},
 				"pointInTimeKeepAliveSeconds": {
@@ -4480,6 +4516,12 @@
 					"description": "Set the JWKS URI for the OpenID Connect provider.",
 					"title": "JWKS URI",
 					"type": "string"
+				},
+				"matchUnverifiedEmailAddresses": {
+					"default": false,
+					"description": "When enabled, a user whose email address the OpenID Connect provider reports as not verified can sign in to the existing user account with that email address. Enable this only for a provider that you trust to manage its users' email addresses.",
+					"title": "Match Unverified Email Addresses",
+					"type": "boolean"
 				},
 				"matcherField": {
 					"default": "email",
@@ -5562,6 +5604,7 @@
 				"com.liferay.portal.remote.cors.configuration.PortalCORSConfiguration",
 				"com.liferay.portal.search.configuration.SemanticSearchConfiguration",
 				"com.liferay.portal.search.elasticsearch8.configuration.DeepPaginationConfiguration",
+				"com.liferay.portal.search.elasticsearch9.configuration.DeepPaginationConfiguration",
 				"com.liferay.portal.search.internal.configuration.SiteActivityAsahConfiguration",
 				"com.liferay.portal.search.internal.configuration.UserActivityAsahConfiguration",
 				"com.liferay.portal.search.opensearch2.configuration.DeepPaginationConfiguration",

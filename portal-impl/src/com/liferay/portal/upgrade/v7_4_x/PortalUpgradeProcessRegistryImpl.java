@@ -875,6 +875,13 @@ public class PortalUpgradeProcessRegistryImpl
 				"Layout", "name", "TEXT null"),
 			UpgradeProcessFactory.alterColumnType(
 				"Role_", "title", "TEXT null"));
+
+		upgradeVersionTreeMap.put(
+			new Version(40, 0, 0),
+			UpgradeProcessFactory.dropTables("SocialActivityAchievement"));
+
+		upgradeVersionTreeMap.put(
+			new Version(40, 1, 0), new MembershipRequestUpgradeProcess());
 	}
 
 }

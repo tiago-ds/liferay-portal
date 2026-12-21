@@ -13,12 +13,11 @@ import com.liferay.commerce.avalara.connector.dispatch.CommerceAvalaraDispatchTr
 import com.liferay.commerce.tax.model.CommerceTaxMethod;
 import com.liferay.commerce.tax.service.CommerceTaxMethodService;
 import com.liferay.frontend.taglib.servlet.taglib.ScreenNavigationEntry;
-import com.liferay.frontend.taglib.servlet.taglib.util.JSPRenderer;
 import com.liferay.portal.configuration.module.configuration.ConfigurationProvider;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.model.User;
-import com.liferay.portal.kernel.settings.CompanyServiceSettingsLocator;
+import com.liferay.portal.kernel.servlet.RequestDispatcherUtil;
 import com.liferay.portal.kernel.settings.GroupServiceSettingsLocator;
 import com.liferay.portal.kernel.settings.ParameterMapSettingsLocator;
 import com.liferay.portal.kernel.util.ParamUtil;
@@ -45,11 +44,6 @@ import org.osgi.service.component.annotations.Reference;
 public class CommerceTaxMethodAvalaraScreenNavigationEntry
 	extends CommerceTaxMethodAvalaraScreenNavigationCategory
 	implements ScreenNavigationEntry<CommerceTaxMethod> {
-
-	@Override
-	public String getEntryKey() {
-		return getCategoryKey();
-	}
 
 	@Override
 	public boolean isVisible(User user, CommerceTaxMethod commerceTaxMethod) {
@@ -91,9 +85,7 @@ public class CommerceTaxMethodAvalaraScreenNavigationEntry
 				CommerceAvalaraConnectorChannelConfiguration.class.getName(),
 				commerceAvalaraConnectorChannelConfiguration);
 
-			if (_verifyConnection(
-					httpServletRequest, commerceTaxMethod.getCompanyId())) {
-
+			if (_verifyConnection(commerceTaxMethod.getCompanyId())) {
 				httpServletRequest.setAttribute(
 					CommerceAvalaraWebKeys.CONNECTION_ESTABLISHED,
 					Boolean.TRUE);
@@ -112,9 +104,9 @@ public class CommerceTaxMethodAvalaraScreenNavigationEntry
 			throw new IOException(exception);
 		}
 
-		_jspRenderer.renderJSP(
-			_servletContext, httpServletRequest, httpServletResponse,
-			"/avalara_settings.jsp");
+		RequestDispatcherUtil.include(
+			httpServletRequest, httpServletResponse, "/avalara_settings.jsp",
+			_servletContext);
 	}
 
 	private void _setCompanies(HttpServletRequest httpServletRequest) {
@@ -153,20 +145,12 @@ public class CommerceTaxMethodAvalaraScreenNavigationEntry
 				commerceTaxMethod));
 	}
 
-	private boolean _verifyConnection(
-		HttpServletRequest httpServletRequest, long companyId) {
-
+	private boolean _verifyConnection(long companyId) {
 		try {
 			CommerceAvalaraConnectorConfiguration
 				commerceAvalaraConnectorConfiguration =
-					_configurationProvider.getConfiguration(
-						CommerceAvalaraConnectorConfiguration.class,
-						new ParameterMapSettingsLocator(
-							httpServletRequest.getParameterMap(),
-							new CompanyServiceSettingsLocator(
-								companyId,
-								CommerceAvalaraConnectorConfiguration.class.
-									getName())));
+					_configurationProvider.getCompanyConfiguration(
+						CommerceAvalaraConnectorConfiguration.class, companyId);
 
 			_commerceAvalaraConnector.verifyConnection(
 				commerceAvalaraConnectorConfiguration.accountNumber(),
@@ -197,9 +181,6 @@ public class CommerceTaxMethodAvalaraScreenNavigationEntry
 
 	@Reference
 	private ConfigurationProvider _configurationProvider;
-
-	@Reference
-	private JSPRenderer _jspRenderer;
 
 	@Reference(
 		target = "(osgi.web.symbolicname=com.liferay.commerce.avalara.tax.engine.fixed.web)"

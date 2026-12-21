@@ -14,16 +14,13 @@ import com.liferay.object.constants.ObjectValidationRuleSettingConstants;
 import com.liferay.object.field.builder.TextObjectFieldBuilder;
 import com.liferay.object.field.util.ObjectFieldUtil;
 import com.liferay.object.model.ObjectDefinition;
-import com.liferay.object.service.ObjectDefinitionLocalService;
-import com.liferay.object.service.ObjectFieldLocalService;
+import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
-import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.vulcan.util.LocalizedMapUtil;
 
 import java.util.Collections;
 
-import org.junit.After;
 import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
@@ -60,20 +57,6 @@ public class ObjectValidationRuleResourceTest
 			).required(
 				true
 			).build());
-	}
-
-	@After
-	@Override
-	public void tearDown() throws Exception {
-		super.tearDown();
-
-		_objectDefinitionLocalService.deleteObjectDefinition(
-			_modifiableSystemObjectDefinition.getObjectDefinitionId());
-
-		if (_objectDefinition != null) {
-			_objectDefinitionLocalService.deleteObjectDefinition(
-				_objectDefinition.getObjectDefinitionId());
-		}
 	}
 
 	@Ignore
@@ -273,13 +256,10 @@ public class ObjectValidationRuleResourceTest
 				randomObjectValidationRule());
 	}
 
+	@DeleteAfterTestRun
 	private ObjectDefinition _modifiableSystemObjectDefinition;
+
+	@DeleteAfterTestRun
 	private ObjectDefinition _objectDefinition;
-
-	@Inject
-	private ObjectDefinitionLocalService _objectDefinitionLocalService;
-
-	@Inject
-	private ObjectFieldLocalService _objectFieldLocalService;
 
 }

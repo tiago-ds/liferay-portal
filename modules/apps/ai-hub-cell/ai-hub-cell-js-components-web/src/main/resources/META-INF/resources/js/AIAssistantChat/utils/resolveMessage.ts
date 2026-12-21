@@ -4,35 +4,23 @@
  */
 
 import {CategorizeEventPayload} from '../../Categorization/events';
-import {Result} from '../../TranslateContent/types';
-import {ContentType} from '../components/ContentTypeSelectorMessageBalloon';
 import {
 	ApplyFragmentCodePayload,
 	EDIT_FRAGMENT_AGENT_EXTERNAL_REFERENCE_CODE,
 	GENERATE_FIELD_VALUE_AGENT_EXTERNAL_REFERENCE_CODE,
 } from '../events';
-import {Space} from '../services/getSpaces';
 import {AgentComponent, Message} from '../types';
 import getGeneratedFieldValues from './getGeneratedFieldValues';
 import parseContentDraftsMessage from './parseContentDraftsMessage';
-
-export interface TranslateMessage {
-	agentInstanceId: number;
-	availableLanguageIds?: string[];
-	results?: Result[];
-	targetLanguageIds?: string[];
-}
 
 export type ResolvedMessage =
 	| {categorization: CategorizeEventPayload; type: 'categorization'}
 	| {component: AgentComponent; type: 'quick-replies'}
 	| {component: AgentComponent; type: 'select-component'}
-	| {contentTypes: ContentType[]; type: 'content-types'}
-	| {contentTypes: ContentType[]; spaces: Space[]; type: 'space-selector'}
+	| {component: AgentComponent; type: 'multiselect-component'}
 	| {fieldValues: Record<string, string>; type: 'field-values'}
 	| {fragmentCode: ApplyFragmentCodePayload; type: 'fragment-code'}
 	| {images: string[]; type: 'images'}
-	| {translate: TranslateMessage; type: 'translate'}
 	| {type: 'assistant'}
 	| {type: 'content-drafts'}
 	| {type: 'user'};
@@ -85,26 +73,11 @@ export function getFragmentCode(
 	return null;
 }
 
-function parseTranslateMessage(text: string): TranslateMessage | null {
-	try {
-		const json = JSON.parse(
-			text
-				.trim()
-				.replace(/^```(?:json)?/i, '')
-				.replace(/```$/, '')
-				.trim()
-		);
-
-		if (json?.action === 'translate') {
-			return json;
-		}
-	}
-	catch {}
-
-	return null;
-}
-
 export default function resolveMessage(item: Message): ResolvedMessage {
+	if (item.component?.type === 'multiselect') {
+		return {component: item.component, type: 'multiselect-component'};
+	}
+
 	if (item.component?.type === 'quick-replies') {
 		return {component: item.component, type: 'quick-replies'};
 	}
@@ -125,26 +98,8 @@ export default function resolveMessage(item: Message): ResolvedMessage {
 		return {images: item.images, type: 'images'};
 	}
 
-	if (item.spaces?.length && item.contentTypes?.length) {
-		return {
-			contentTypes: item.contentTypes,
-			spaces: item.spaces,
-			type: 'space-selector',
-		};
-	}
-
-	if (item.contentTypes) {
-		return {contentTypes: item.contentTypes, type: 'content-types'};
-	}
-
 	if (parseContentDraftsMessage(item.text).drafts.length) {
 		return {type: 'content-drafts'};
-	}
-
-	const translate = parseTranslateMessage(item.text);
-
-	if (translate) {
-		return {translate, type: 'translate'};
 	}
 
 	const fieldValues = getFieldValues(item);

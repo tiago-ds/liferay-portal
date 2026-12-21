@@ -52,7 +52,6 @@ import com.liferay.portal.kernel.util.WebKeys;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
-import com.liferay.site.manager.RecentGroupManager;
 
 import jakarta.portlet.ResourceRequest;
 import jakarta.portlet.ResourceResponse;
@@ -117,6 +116,19 @@ public class ApplicationsMenuPanelAppsMVCResourceCommandTest {
 	public void tearDown() throws Exception {
 		PrincipalThreadLocal.setName(_originalName);
 		PermissionThreadLocal.setPermissionChecker(_originalPermissionChecker);
+	}
+
+	@Test
+	public void testGetCMSJSONObject() throws Exception {
+		_setCompanyAdmin();
+
+		JSONObject jsonObject = ReflectionTestUtil.invoke(
+			_mvcResourceCommand, "_getCMSJSONObject",
+			new Class<?>[] {HttpServletRequest.class, ThemeDisplay.class},
+			_mockHttpServletRequest, _themeDisplay);
+
+		Assert.assertEquals("cms", jsonObject.getString("key"));
+		Assert.assertEquals("Content Hub", jsonObject.getString("label"));
 	}
 
 	@Test
@@ -526,10 +538,6 @@ public class ApplicationsMenuPanelAppsMVCResourceCommandTest {
 
 	private String _originalName;
 	private PermissionChecker _originalPermissionChecker;
-
-	@Inject
-	private RecentGroupManager _recentGroupManager;
-
 	private final List<Group> _recentGroups = new ArrayList<>();
 
 	@DeleteAfterTestRun

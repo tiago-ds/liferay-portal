@@ -49,6 +49,10 @@ async function exportTranslationFile({
 
 	await waitForModal({page});
 
+	await assetsPage.modal.container
+		.getByLabel('Export File Format')
+		.selectOption('application/xliff+xml');
+
 	return assetsPage.exportForTranslation(false, targetLanguages);
 }
 
@@ -240,6 +244,44 @@ test(
 			es_ES: spanishTitle,
 			zh_CN: chineseTitle,
 		});
+	}
+);
+
+test(
+	'Shows the content title as text in the import success message',
+	{tag: '@LPD-121762'},
+	async ({apiHelpers, assetsPage, page}) => {
+		const title = `${getRandomString()} <img src="x">`;
+
+		await createContent(apiHelpers, title);
+
+		await assetsPage.gotoContents();
+
+		const zipFilePath = await exportTranslationFile({
+			assetsPage,
+			page,
+			targetLanguages: ['Spanish (Spain)'],
+			title,
+		});
+
+		const xliff = await readFileFromZip('-es_ES.xlf', zipFilePath);
+
+		const translationFilePath = createTempFile(
+			`${getRandomString()}-es_ES.xlf`,
+			translateXliff(xliff, `Contenido ${getRandomString()}`)
+		);
+
+		await openImportTranslationModal({assetsPage, page, title});
+
+		await submitTranslationFiles({
+			assetsPage,
+			filePaths: [translationFilePath],
+		});
+
+		await waitForAlert(
+			page,
+			`1 file was successfully imported. ${title} is now published with new translations.`
+		);
 	}
 );
 

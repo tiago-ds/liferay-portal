@@ -108,6 +108,7 @@ public class AssetUsageResourceTest extends BaseAssetUsageResourceTestCase {
 		};
 
 		_depotEntry = _depotEntryLocalService.addDepotEntry(
+			TestPropsValues.getUserId(),
 			Collections.singletonMap(
 				LocaleUtil.US, RandomTestUtil.randomString()),
 			null, DepotConstants.TYPE_SPACE, _serviceContext);
@@ -171,12 +172,12 @@ public class AssetUsageResourceTest extends BaseAssetUsageResourceTestCase {
 		String name = assetUsage1.getName();
 
 		if (name.compareTo(assetUsage2.getName()) < 0) {
-			equals(assetUsage1, items.get(0));
-			equals(assetUsage2, items.get(1));
+			Assert.assertTrue(equals(assetUsage1, items.get(0)));
+			Assert.assertTrue(equals(assetUsage2, items.get(1)));
 		}
 		else {
-			equals(assetUsage1, items.get(1));
-			equals(assetUsage2, items.get(0));
+			Assert.assertTrue(equals(assetUsage1, items.get(1)));
+			Assert.assertTrue(equals(assetUsage2, items.get(0)));
 		}
 
 		page = assetUsageResource.getAssetUsagesAssetPage(
@@ -245,8 +246,9 @@ public class AssetUsageResourceTest extends BaseAssetUsageResourceTestCase {
 			null, TestPropsValues.getUserId(), dlFolder.getGroupId(),
 			dlFolder.getRepositoryId(), dlFolder.getFolderId(),
 			RandomTestUtil.randomString() + ".pdf",
-			ContentTypes.APPLICATION_PDF, RandomTestUtil.randomString(),
-			StringPool.BLANK, StringPool.BLANK, StringPool.BLANK,
+			ContentTypes.APPLICATION_OCTET_STREAM,
+			RandomTestUtil.randomString(), StringPool.BLANK, StringPool.BLANK,
+			StringPool.BLANK,
 			DLFileEntryTypeConstants.FILE_ENTRY_TYPE_ID_BASIC_DOCUMENT, null,
 			null, new ByteArrayInputStream(bytes), bytes.length, null, null,
 			null,

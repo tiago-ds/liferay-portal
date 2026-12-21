@@ -16,6 +16,7 @@ import com.liferay.list.type.exception.ListTypeDefinitionSystemException;
 import com.liferay.list.type.exception.NoSuchListTypeDefinitionException;
 import com.liferay.list.type.exception.RequiredListTypeDefinitionException;
 import com.liferay.list.type.model.ListTypeDefinition;
+import com.liferay.list.type.model.ListTypeEntry;
 import com.liferay.list.type.service.ListTypeDefinitionLocalService;
 import com.liferay.list.type.service.ListTypeEntryLocalService;
 import com.liferay.object.constants.ObjectDefinitionConstants;
@@ -96,7 +97,7 @@ public class ListTypeDefinitionLocalServiceTest {
 	}
 
 	@Test
-	@TestInfo("LPD-55656")
+	@TestInfo({"LPD-55656", "LPD-119795"})
 	public void testAddOrUpdateListTypeEntries() throws Exception {
 		String key = RandomTestUtil.randomString();
 
@@ -124,6 +125,34 @@ public class ListTypeDefinitionLocalServiceTest {
 				Collections.singletonList(
 					ListTypeEntryUtil.createListTypeEntry(key)),
 				new ServiceContext());
+
+		Assert.assertEquals(
+			1,
+			_listTypeEntryLocalService.getListTypeEntriesCount(
+				listTypeDefinition.getListTypeDefinitionId()));
+
+		ListTypeEntry listTypeEntry1 =
+			_listTypeEntryLocalService.getListTypeEntry(
+				listTypeDefinition.getListTypeDefinitionId(), key);
+
+		ListTypeEntry listTypeEntry2 = ListTypeEntryUtil.createListTypeEntry(
+			RandomTestUtil.randomString());
+
+		listTypeEntry2.setListTypeEntryId(listTypeEntry1.getListTypeEntryId());
+
+		listTypeDefinition =
+			_listTypeDefinitionLocalService.addListTypeDefinition(
+				null, TestPropsValues.getUserId(),
+				Collections.singletonMap(
+					LocaleUtil.US, RandomTestUtil.randomString()),
+				false, Collections.singletonList(listTypeEntry2),
+				new ServiceContext());
+
+		listTypeEntry1 = _listTypeEntryLocalService.getListTypeEntry(
+			listTypeEntry1.getListTypeEntryId());
+
+		Assert.assertEquals(
+			key, listTypeEntry1.getName(LocaleUtil.getDefault()));
 
 		Assert.assertEquals(
 			1,
@@ -303,6 +332,49 @@ public class ListTypeDefinitionLocalServiceTest {
 			_listTypeEntryLocalService.getListTypeEntriesCount(
 				listTypeDefinition.getListTypeDefinitionId()));
 
+		ListTypeEntry listTypeEntry1 = ListTypeEntryUtil.createListTypeEntry(
+			"able");
+
+		listTypeEntry1.setPriority(3000);
+
+		listTypeDefinition =
+			_listTypeDefinitionLocalService.updateListTypeDefinition(
+				null, listTypeDefinition.getListTypeDefinitionId(),
+				TestPropsValues.getUserId(),
+				Collections.singletonMap(LocaleUtil.getDefault(), name),
+				Arrays.asList(
+					listTypeEntry1,
+					ListTypeEntryUtil.createListTypeEntry("baker")),
+				new ServiceContext());
+
+		_assertPriority(
+			3000, "able", listTypeDefinition.getListTypeDefinitionId());
+		_assertPriority(
+			4000, "baker", listTypeDefinition.getListTypeDefinitionId());
+
+		ListTypeEntry listTypeEntry2 = ListTypeEntryUtil.createListTypeEntry(
+			"baker");
+
+		listTypeEntry2.setPriority(500);
+
+		listTypeDefinition =
+			_listTypeDefinitionLocalService.updateListTypeDefinition(
+				null, listTypeDefinition.getListTypeDefinitionId(),
+				TestPropsValues.getUserId(),
+				Collections.singletonMap(LocaleUtil.getDefault(), name),
+				Arrays.asList(
+					ListTypeEntryUtil.createListTypeEntry("able"),
+					listTypeEntry2,
+					ListTypeEntryUtil.createListTypeEntry("charlie")),
+				new ServiceContext());
+
+		_assertPriority(
+			500, "baker", listTypeDefinition.getListTypeDefinitionId());
+		_assertPriority(
+			3000, "able", listTypeDefinition.getListTypeDefinitionId());
+		_assertPriority(
+			4000, "charlie", listTypeDefinition.getListTypeDefinitionId());
+
 		ListTypeDefinition systemListTypeDefinition =
 			_addSystemListTypeDefinition();
 
@@ -357,6 +429,17 @@ public class ListTypeDefinitionLocalServiceTest {
 				ListTypeEntryUtil.createListTypeEntry(
 					RandomTestUtil.randomString())),
 			new ServiceContext());
+	}
+
+	private void _assertPriority(
+			int expectedPriority, String key, long listTypeDefinitionId)
+		throws Exception {
+
+		ListTypeEntry listTypeEntry =
+			_listTypeEntryLocalService.getListTypeEntry(
+				listTypeDefinitionId, key);
+
+		Assert.assertEquals(expectedPriority, listTypeEntry.getPriority());
 	}
 
 	private void _testDeleteListTypeDefinition(long listTypeDefinitionId)

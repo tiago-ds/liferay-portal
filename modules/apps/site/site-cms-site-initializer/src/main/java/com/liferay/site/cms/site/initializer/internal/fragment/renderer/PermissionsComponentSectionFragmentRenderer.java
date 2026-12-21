@@ -11,6 +11,7 @@ import com.liferay.object.constants.ObjectEntryFolderConstants;
 import com.liferay.object.entry.folder.util.ObjectEntryFolderUtil;
 import com.liferay.object.model.ObjectEntryFolder;
 import com.liferay.object.service.ObjectEntryFolderLocalService;
+import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.feature.flag.FeatureFlagManagerUtil;
 import com.liferay.portal.kernel.security.auth.PrincipalException;
@@ -24,6 +25,7 @@ import com.liferay.portal.kernel.util.ListUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.WebKeys;
+import com.liferay.site.cms.site.initializer.internal.util.PermissionUtil;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -126,15 +128,53 @@ public class PermissionsComponentSectionFragmentRenderer
 			ActionKeys.PERMISSIONS);
 
 		return HashMapBuilder.<String, Object>put(
+			"actions",
+			() -> {
+				if (!Objects.equals(
+						className, ObjectEntryFolder.class.getName())) {
+
+					return Collections.emptyMap();
+				}
+
+				return PermissionUtil.getActionsMap(
+					httpServletRequest, themeDisplay);
+			}
+		).put(
 			"backURL",
 			_portal.escapeRedirect(
 				ParamUtil.getString(httpServletRequest, "redirect"))
+		).put(
+			"classExternalReferenceCode",
+			() -> {
+				if (!Objects.equals(
+						className, ObjectEntryFolder.class.getName())) {
+
+					return StringPool.BLANK;
+				}
+
+				ObjectEntryFolder objectEntryFolder =
+					_objectEntryFolderLocalService.getObjectEntryFolder(
+						classPK);
+
+				return objectEntryFolder.getExternalReferenceCode();
+			}
 		).put(
 			"className", className
 		).put(
 			"classPK", classPK
 		).put(
 			"defaultSections", _getDefaultSections(className, classPK)
+		).put(
+			"roles",
+			() -> {
+				if (!Objects.equals(
+						className, ObjectEntryFolder.class.getName())) {
+
+					return new Map[0];
+				}
+
+				return PermissionUtil.getRoles(themeDisplay);
+			}
 		).build();
 	}
 

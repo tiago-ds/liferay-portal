@@ -23,6 +23,7 @@ import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.theme.ThemeDisplay;
+import com.liferay.portal.kernel.util.Constants;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.SessionClicks;
 import com.liferay.portal.kernel.util.WebKeys;
@@ -89,6 +90,12 @@ public class CMSSidebarTemplateContextContributorTest {
 		Assert.assertEquals(
 			_bodyCssClass + " cms-unified-sidebar cms-sidebar-open",
 			_prepare(mockHttpServletRequest));
+
+		mockHttpServletRequest.setParameter("p_l_mode", Constants.EDIT);
+
+		Assert.assertEquals(
+			_bodyCssClass + " cms-unified-sidebar-edit",
+			_prepare(mockHttpServletRequest));
 	}
 
 	@Test
@@ -138,10 +145,10 @@ public class CMSSidebarTemplateContextContributorTest {
 			_layoutPageTemplateEntryLocalService.fetchLayoutPageTemplateEntry(
 				_group.getGroupId(), layoutPageTemplateEntryKey);
 
-		_layout = _layoutLocalService.updateMasterLayoutPageTemplateEntryERC(
+		_layout = _layoutLocalService.updateMasterLayoutPageTemplateEntry(
 			_layout.getGroupId(), _layout.isPrivateLayout(),
 			_layout.getLayoutId(),
-			layoutPageTemplateEntry.getExternalReferenceCode());
+			layoutPageTemplateEntry.getExternalReferenceCode(), null);
 	}
 
 	private String _bodyCssClass;

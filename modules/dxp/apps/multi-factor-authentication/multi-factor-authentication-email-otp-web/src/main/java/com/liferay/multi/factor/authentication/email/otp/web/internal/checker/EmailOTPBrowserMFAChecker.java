@@ -16,16 +16,15 @@ import com.liferay.portal.kernel.audit.AuditException;
 import com.liferay.portal.kernel.audit.AuditMessage;
 import com.liferay.portal.kernel.audit.AuditRouterUtil;
 import com.liferay.portal.kernel.exception.PortalException;
-import com.liferay.portal.kernel.feature.flag.FeatureFlagManagerUtil;
 import com.liferay.portal.kernel.json.JSONObject;
 import com.liferay.portal.kernel.json.JSONUtil;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
-import com.liferay.portal.kernel.model.CompanyConstants;
 import com.liferay.portal.kernel.model.User;
 import com.liferay.portal.kernel.security.auth.CompanyThreadLocal;
 import com.liferay.portal.kernel.service.UserLocalService;
 import com.liferay.portal.kernel.util.GetterUtil;
+import com.liferay.portal.kernel.util.ObjectValuePair;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.PropsValues;
@@ -99,6 +98,7 @@ public class EmailOTPBrowserMFAChecker implements BrowserMFAChecker {
 			MFAEmailOTPWebKeys.MFA_EMAIL_OTP_USER_ID);
 
 		if ((mfaEmailOTPUserId != null) && (mfaEmailOTPUserId != userId)) {
+			httpSession.removeAttribute(MFAEmailOTPWebKeys.MFA_EMAIL_OTP);
 			httpSession.removeAttribute(MFAEmailOTPWebKeys.MFA_EMAIL_OTP_PHASE);
 			httpSession.removeAttribute(
 				MFAEmailOTPWebKeys.MFA_EMAIL_OTP_SET_AT_TIME);
@@ -193,7 +193,7 @@ public class EmailOTPBrowserMFAChecker implements BrowserMFAChecker {
 
 		String otp = ParamUtil.getString(httpServletRequest, "otp");
 
-		if (_verify(httpSession, otp)) {
+		if (_verify(httpSession, otp, userId)) {
 			httpSession.setAttribute(
 				MFAEmailOTPWebKeys.MFA_EMAIL_OTP_VALIDATED_AT_TIME,
 				System.currentTimeMillis());
@@ -372,12 +372,20 @@ public class EmailOTPBrowserMFAChecker implements BrowserMFAChecker {
 		return true;
 	}
 
-	private boolean _verify(HttpSession httpSession, String otp) {
-		String expectedMFAEmailOTP = (String)httpSession.getAttribute(
+	private boolean _verify(HttpSession httpSession, String otp, long userId) {
+		Object mfaEmailOTP = httpSession.getAttribute(
 			MFAEmailOTPWebKeys.MFA_EMAIL_OTP);
 
-		if ((expectedMFAEmailOTP == null) || (otp == null) ||
-			!MessageDigest.isEqual(
+		if (!(mfaEmailOTP instanceof ObjectValuePair<?, ?> objectValuePair) ||
+			(otp == null) ||
+			!Objects.equals(objectValuePair.getKey(), userId)) {
+
+			return false;
+		}
+
+		String expectedMFAEmailOTP = (String)objectValuePair.getValue();
+
+		if (!MessageDigest.isEqual(
 				otp.getBytes(StandardCharsets.UTF_8),
 				expectedMFAEmailOTP.getBytes(StandardCharsets.UTF_8))) {
 
@@ -507,14 +515,6 @@ public class EmailOTPBrowserMFAChecker implements BrowserMFAChecker {
 
 		private void _setVerificationResult(
 			AuditMessage auditMessage, String outcome) {
-
-			long companyId = auditMessage.getCompanyId();
-
-			if ((companyId == CompanyConstants.SYSTEM) ||
-				!FeatureFlagManagerUtil.isEnabled(companyId, "LPD-96921")) {
-
-				return;
-			}
 
 			JSONObject additionalInfoJSONObject =
 				auditMessage.getAdditionalInfo();
