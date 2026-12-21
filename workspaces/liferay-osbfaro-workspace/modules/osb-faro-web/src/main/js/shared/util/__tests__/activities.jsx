@@ -3,6 +3,7 @@ import {
 	ACTIVITY_PAYLOAD_LAYOUT,
 	buildCampaignUrls,
 	buildTouchIndividualUrls,
+	formatActivity,
 	formatEvents,
 	formatGroupingTime,
 	formatSessions,
@@ -71,6 +72,21 @@ const buildSession = (overrides = {}) => ({
 	],
 	languageId: 'pt-BR',
 	userAgent: 'Mozilla/5.0',
+	...overrides
+});
+
+const buildActivity = (overrides = {}) => ({
+	activityDate: '2026-07-16T10:30:00.000Z',
+	activityType: 'marketo#erc-1#10',
+	activityTypeName: 'Open Email',
+	commonActivityType: 'emailOpened',
+	primaryAttributeName: 'Mailing',
+	primaryAttributeValue: 'Spring Newsletter',
+	properties: [
+		{name: 'Campaign Run ID', value: '42'},
+		{name: 'Device', value: 'iPhone'}
+	],
+	recordSource: 'data-sources/1',
 	...overrides
 });
 
@@ -446,7 +462,285 @@ describe('activities', () => {
 		});
 	});
 
+	describe('formatActivity', () => {
+		it('turns an activity into an event named after its type, described by its primary attribute and timed at its date', () => {
+			const activity = formatActivity(buildActivity());
+
+			expect(activity).toEqual(
+				expect.objectContaining({
+					description: 'Spring Newsletter',
+					subtitle: undefined,
+					title: 'Open Email'
+				})
+			);
+			expect(activity.time.toISOString()).toBe(
+				'2026-07-16T10:30:00.000Z'
+			);
+			expect(activity.source).toMatch(/marketo/i);
+		});
+
+		it('leaves the description empty without a primary attribute value', () => {
+			expect(
+				formatActivity(buildActivity({primaryAttributeValue: null}))
+					.description
+			).toBe('');
+			expect(
+				formatActivity(
+					buildActivity({
+						primaryAttributeName: undefined,
+						primaryAttributeValue: undefined
+					})
+				).description
+			).toBe('');
+		});
+
+		it('tolerates an activity without a type or type name', () => {
+			const activity = formatActivity(
+				buildActivity({activityType: null, activityTypeName: null})
+			);
+
+			expect(activity.title).toBe('');
+			expect(activity.source).toBeUndefined();
+		});
+
+		it('adds the new status to a program status change', () => {
+			const activity = formatActivity(
+				buildActivity({
+					activityTypeName: 'Change Status in Progression',
+					commonActivityType: 'programStatusChanged',
+					primaryAttributeValue: 'Partner Newsletter',
+					properties: [
+						{name: 'New Status', value: 'Clicked'},
+						{name: 'Old Status', value: 'Opened'}
+					]
+				})
+			);
+
+			expect(activity.description).toBe('Partner Newsletter: Clicked');
+		});
+
+		it('keeps the program alone when a status change has no new status', () => {
+			const activity = formatActivity(
+				buildActivity({
+					commonActivityType: 'programStatusChanged',
+					primaryAttributeValue: 'Partner Newsletter',
+					properties: []
+				})
+			);
+
+			expect(activity.description).toBe('Partner Newsletter');
+		});
+
+		describe('score change', () => {
+			const buildScoreChange = (properties) =>
+				formatActivity(
+					buildActivity({
+						activityTypeName: 'Change Score',
+						commonActivityType: 'scoreChanged',
+						primaryAttributeValue: 'Lead Score',
+						properties
+					})
+				).description;
+
+			it('shows the new score and the difference from the old one', () => {
+				expect(
+					buildScoreChange([
+						{name: 'Change Value', value: '{{my.score}}'},
+						{name: 'New Value', value: '50'},
+						{name: 'Old Value', value: '40'}
+					])
+				).toBe('Lead Score: 50 (+10)');
+			});
+
+			it('shows a drop with its sign', () => {
+				expect(
+					buildScoreChange([
+						{name: 'New Value', value: '35'},
+						{name: 'Old Value', value: '40'}
+					])
+				).toBe('Lead Score: 35 (-5)');
+			});
+
+			it('uses a plain signed change value when there is no old score', () => {
+				expect(
+					buildScoreChange([
+						{name: 'Change Value', value: '+10'},
+						{name: 'New Value', value: '10'}
+					])
+				).toBe('Lead Score: 10 (+10)');
+			});
+
+			it('shows only the new score when the change is a formula', () => {
+				expect(
+					buildScoreChange([
+						{name: 'Change Value', value: '{{my.IMP-score-Website CHV}}'},
+						{name: 'New Value', value: '40'}
+					])
+				).toBe('Lead Score: 40');
+			});
+
+			it('keeps the score name alone without a new score', () => {
+				expect(
+					buildScoreChange([{name: 'Change Value', value: '+10'}])
+				).toBe('Lead Score');
+			});
+		});
+
+		it('does not show the submitted form fields', () => {
+			const {attributes} = formatActivity(
+				buildActivity({
+					activityTypeName: 'Fill Out Form',
+					commonActivityType: 'formFilledOut',
+					properties: [
+						{name: 'Form Fields', value: 'a:37:{s:6:"module";}'},
+						{name: 'Webpage ID', value: '304224'}
+					]
+				})
+			);
+
+			expect(attributes.properties).toEqual({'Webpage ID': '304224'});
+		});
+
+		it('lays its properties out as name and value rows of a single table', () => {
+			const {attributes} = formatActivity(buildActivity());
+
+			const tables = formatPayloadTables(
+				attributes,
+				ACTIVITY_PAYLOAD_LAYOUT
+			);
+
+			expect(tables).toHaveLength(1);
+			expect(tables[0].rows).toEqual([
+				{property: 'Campaign Run ID', value: '42'},
+				{property: 'Device', value: 'iPhone'}
+			]);
+		});
+
+		it('has no attributes without properties', () => {
+			expect(
+				formatPayloadTables(
+					formatActivity(buildActivity({properties: null}))
+						.attributes,
+					ACTIVITY_PAYLOAD_LAYOUT
+				)
+			).toEqual([]);
+		});
+
+		it('names no source for an activity that is not from Marketo', () => {
+			expect(
+				formatActivity(buildActivity({activityType: 'other#erc-1#1'}))
+			).not.toHaveProperty('source');
+		});
+	});
+
 	describe('formatSessions', () => {
+		const itemTimesOf = (items) =>
+			items.map(({session, time}) =>
+				session ? time : time.toISOString()
+			);
+
+		it('leaves the output unchanged without activities', () => {
+			const sessions = [
+				buildSession(),
+				buildSession({createDate: '2026-07-15T10:00:00.000Z'})
+			];
+
+			expect(formatSessions(config, sessions, CONTEXT, [])).toEqual(
+				formatSessions(config, sessions, CONTEXT)
+			);
+		});
+
+		it('orders the sessions and activities of a day together, newest first', () => {
+			const [day, ...rest] = formatSessions(
+				config,
+				[
+					buildSession(),
+					buildSession({createDate: '2026-07-16T12:00:00.000Z'})
+				],
+				{},
+				[
+					buildActivity({activityDate: '2026-07-16T11:00:00.000Z'}),
+					buildActivity({activityDate: '2026-07-16T09:00:00.000Z'})
+				]
+			);
+
+			expect(rest).toEqual([]);
+			expect(itemTimesOf(day.items)).toEqual([
+				'2026-07-16T12:00:00.000Z',
+				'2026-07-16T11:00:00.000Z',
+				'2026-07-16T10:00:00.000Z',
+				'2026-07-16T09:00:00.000Z'
+			]);
+			expect(day.items.map(({session}) => !!session)).toEqual([
+				true,
+				false,
+				true,
+				false
+			]);
+		});
+
+		it('adds a day that only activities reached, in day order', () => {
+			const days = formatSessions(config, [buildSession()], {}, [
+				buildActivity({activityDate: '2026-07-17T08:00:00.000Z'}),
+				buildActivity({activityDate: '2026-07-15T08:00:00.000Z'})
+			]);
+
+			expect(days.map(({date}) => date)).toEqual([
+				'2026-07-17',
+				'2026-07-16',
+				'2026-07-15'
+			]);
+			expect(itemTimesOf(days[0].items)).toEqual([
+				'2026-07-17T08:00:00.000Z'
+			]);
+			expect(days[0].header).toEqual({
+				header: true,
+				title: expect.stringMatching(/jul 17, 2026/i),
+				totalEvents: 1
+			});
+			expect(itemTimesOf(days[1].items)).toEqual([
+				'2026-07-16T10:00:00.000Z'
+			]);
+		});
+
+		it('leaves out activities without a date', () => {
+			const days = formatSessions(config, [], {}, [
+				buildActivity({activityDate: null}),
+				buildActivity({activityDate: '2026-07-17T08:00:00.000Z'})
+			]);
+
+			expect(days.map(({date}) => date)).toEqual(['2026-07-17']);
+			expect(days[0].items).toHaveLength(1);
+		});
+
+		it('builds days from activities alone', () => {
+			const days = formatSessions(config, [], {}, [buildActivity()]);
+
+			expect(days).toHaveLength(1);
+			expect(days[0].date).toBe('2026-07-16');
+			expect(days[0].items).toEqual([formatActivity(buildActivity())]);
+		});
+
+		it('groups activities by day in the given time zone', () => {
+			const [day] = formatSessions(
+				config,
+				[],
+				{timeZoneId: 'America/Recife'},
+				[buildActivity({activityDate: '2026-07-16T01:00:00.000Z'})]
+			);
+
+			expect(day.date).toBe('2026-07-15');
+		});
+
+		it('counts each activity of a day in its header', () => {
+			const [day] = formatSessions(config, [buildSession()], {}, [
+				buildActivity(),
+				buildActivity({activityDate: '2026-07-16T11:00:00.000Z'})
+			]);
+
+			expect(day.header.totalEvents).toBe(4);
+		});
+
 		it('turns each session into a timeline row under its day', () => {
 			const [day, ...rest] = formatSessions(config, [
 				buildSession({becameKnown: true})

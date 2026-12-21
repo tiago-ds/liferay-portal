@@ -14,7 +14,12 @@ import {AssetTypes, TimeIntervals} from 'shared/util/constants';
 import {PayloadLayout} from 'shared/util/payloadTables';
 import {RangeSelectors} from 'shared/types';
 import {sub} from 'shared/util/lang';
-import {UserSession, UserSessionEvent} from 'shared/queries/UserSessionQuery';
+import {toRounded} from 'shared/util/numbers';
+import {
+	IndividualActivity,
+	UserSession,
+	UserSessionEvent,
+} from 'shared/queries/UserSessionQuery';
 import {Config} from 'shared/util/config';
 import {setUriQueryValues} from 'shared/util/url';
 
@@ -43,6 +48,7 @@ export type SessionEvent = {
 	campaign?: TimelineCampaign;
 	description: string;
 	descriptionUrl?: string;
+	source?: string;
 	subtitle: string | undefined;
 	time: moment.Moment;
 	title: string;
@@ -684,48 +690,204 @@ export const groupSessionsByDay = <
 		});
 };
 
+const HIDDEN_ACTIVITY_PROPERTIES = ['Form Fields'];
+
+const SIGNED_NUMBER_REGEX = /^[+-]\d+(\.\d+)?$/;
+
+const toNumber = (value?: string): number | null => {
+	if (value === undefined || isBlank(value)) {
+		return null;
+	}
+
+	const number = Number(value);
+
+	return Number.isFinite(number) ? number : null;
+};
+
+const getScoreChange = (propertyMap: Record<string, string>): number | null => {
+	const newValue = toNumber(propertyMap['New Value']);
+	const oldValue = toNumber(propertyMap['Old Value']);
+
+	if (newValue !== null && oldValue !== null) {
+		return newValue - oldValue;
+	}
+
+	const changeValue = propertyMap['Change Value'];
+
+	if (changeValue && SIGNED_NUMBER_REGEX.test(changeValue)) {
+		return Number(changeValue);
+	}
+
+	return null;
+};
+
+const getScoreDetail = (
+	propertyMap: Record<string, string>
+): string | undefined => {
+	const newValue = propertyMap['New Value'];
+
+	if (!newValue) {
+		return undefined;
+	}
+
+	const newNumber = toNumber(newValue);
+
+	const newScore = newNumber === null ? newValue : toRounded(newNumber);
+
+	const change = getScoreChange(propertyMap);
+
+	if (change === null) {
+		return newScore;
+	}
+
+	return `${newScore} (${change > 0 ? '+' : ''}${toRounded(change)})`;
+};
+
+const getActivityDetail = (
+	commonActivityType: string | null,
+	propertyMap: Record<string, string>
+): string | undefined => {
+	if (commonActivityType === 'programStatusChanged') {
+		return propertyMap['New Status'];
+	}
+
+	if (commonActivityType === 'scoreChanged') {
+		return getScoreDetail(propertyMap);
+	}
+
+	return undefined;
+};
+
+export const formatActivity = ({
+	activityDate,
+	activityType,
+	activityTypeName,
+	commonActivityType,
+	primaryAttributeValue,
+	properties,
+}: IndividualActivity): SessionEvent => {
+	const propertyMap = toAttributeMap(properties ?? []);
+
+	const visibleProperties = (properties ?? []).filter(
+		({name}) => !HIDDEN_ACTIVITY_PROPERTIES.includes(name)
+	);
+
+	return {
+		attributes: visibleProperties.length
+			? {properties: toAttributeMap(visibleProperties)}
+			: {},
+		description: [
+			primaryAttributeValue,
+			getActivityDetail(commonActivityType, propertyMap),
+		]
+			.filter(Boolean)
+			.join(': '),
+		...(activityType?.startsWith('marketo#') && {
+			source: Liferay.Language.get('marketo'),
+		}),
+		subtitle: undefined,
+		time: moment.utc(activityDate),
+		title: activityTypeName ?? '',
+	};
+};
+
+const formatSession = (
+	config: Config,
+	session: UserSession,
+	context: EventDashboardContext
+): VerticalTimelineSession => {
+	const events = session.events ?? [];
+
+	return {
+		applicationId: events[0]?.applicationId ?? '',
+		attributes: getDisplayableFields(session),
+		becameKnown: session.becameKnown,
+		browserName: session.browserName,
+		device: session.deviceType,
+		endTime: session.completeDate,
+		nestedItems: groupEventsByPage(
+			config,
+			events,
+			session.userAgent,
+			context
+		),
+		noTimestamps: isWebhookUserAgent(session.userAgent),
+		session: true,
+		time: session.createDate,
+		totalEvents: events.length,
+		userAgent: session.userAgent,
+	};
+};
+
 /**
  * Formats individual user sessions for the shared VerticalTimeline, grouping
  * them by day and grouping each session's events by the page they happened on.
  * The individual stream has no per-user level — the individual is the page's
- * subject — so a day holds its sessions directly.
+ * subject — so a day holds its sessions directly, alongside the individual's
+ * activities from external sources, newest first.
  */
 export const formatSessions = (
 	config: Config,
 	sessions: UserSession[] = [],
-	context: EventDashboardContext = {}
-): TimelineDay[] =>
-	groupSessionsByDay(sessions, context.timeZoneId).map(
-		({date, daySessions, header}) => {
-			const items: VerticalTimelineSession[] = [];
+	context: EventDashboardContext = {},
+	activities: IndividualActivity[] = []
+): TimelineDay[] => {
+	const {timeZoneId} = context;
 
-			daySessions.forEach((session) => {
-				const events = session.events ?? [];
-
-				items.push({
-					applicationId: events[0]?.applicationId ?? '',
-					attributes: getDisplayableFields(session),
-					becameKnown: session.becameKnown,
-					browserName: session.browserName,
-					device: session.deviceType,
-					endTime: session.completeDate,
-					nestedItems: groupEventsByPage(
-						config,
-						events,
-						session.userAgent,
-						context
-					),
-					noTimestamps: isWebhookUserAgent(session.userAgent),
-					session: true,
-					time: session.createDate,
-					totalEvents: events.length,
-					userAgent: session.userAgent,
-				});
-			});
-
-			return {date, header, items};
-		}
+	const datedActivities = activities.filter(
+		(activity): activity is IndividualActivity & {activityDate: string} =>
+			!!activity.activityDate
 	);
+
+	const activitiesByDay = groupBy(datedActivities, ({activityDate}) =>
+		toDayKey(activityDate, timeZoneId)
+	);
+
+	const sessionDays = groupSessionsByDay(sessions, timeZoneId);
+
+	const sessionDayKeys = new Set(sessionDays.map(({date}) => date));
+
+	const activityOnlyDays = Array.from(activitiesByDay.keys())
+		.filter((dayKey) => !sessionDayKeys.has(dayKey))
+		.map((dayKey) => ({
+			date: dayKey,
+			daySessions: [] as UserSession[],
+			header: {
+				header: true as const,
+				title: formatGroupingTime(dayKey, timeZoneId),
+				totalEvents: 0,
+			},
+		}));
+
+	return [...sessionDays, ...activityOnlyDays]
+		.sort((a, b) => b.date.localeCompare(a.date))
+		.map(({date, daySessions, header}) => {
+			const dayActivities = activitiesByDay.get(date) ?? [];
+
+			const sortableItems = [
+				...daySessions.map((session) => ({
+					item: formatSession(config, session, context),
+					time: moment(session.createDate).valueOf(),
+				})),
+				...dayActivities.map((activity) => ({
+					item: formatActivity(activity),
+					time: moment.utc(activity.activityDate).valueOf(),
+				})),
+			];
+
+			return {
+				date,
+				header: {
+					...header,
+					totalEvents:
+						(header.totalEvents ?? 0) + dayActivities.length,
+				},
+				items: sortableItems
+					.sort((a, b) => b.time - a.time)
+					.map(({item}) => item),
+			};
+		});
+};
 
 /**
  * Helper function get the correct pluralization of count label.
